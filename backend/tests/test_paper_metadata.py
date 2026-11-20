@@ -74,8 +74,8 @@ def test_metadata_preview_does_not_create_paper_and_save_persists_reviewed_value
     engine = create_engine(f"sqlite:///{tmp_path / 'papers.db'}", connect_args={"check_same_thread": False})
     sessions = sessionmaker(bind=engine, autoflush=False, autocommit=False)
     Base.metadata.create_all(bind=engine)
-    monkeypatch.setattr("app.api.routes.DATA_ROOT", tmp_path / "data")
-    monkeypatch.setattr("app.api.routes.PAPER_ORIGINALS_ROOT", tmp_path / "data" / "papers" / "originals")
+    monkeypatch.setattr("app.api.paper_routes.DATA_ROOT", tmp_path / "data")
+    monkeypatch.setattr("app.api.paper_routes.PAPER_ORIGINALS_ROOT", tmp_path / "data" / "papers" / "originals")
     def get_test_db():
         db = sessions()
         try: yield db

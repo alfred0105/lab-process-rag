@@ -45,8 +45,8 @@ def test_structured_paper_analysis_persists_scopes_and_reuses_result(tmp_path, m
                     "key_findings": [], "reported_limitations": [], "analysis_limitations": []}
 
     provider = FakeProvider()
-    monkeypatch.setattr("app.api.routes.configured_provider", lambda settings: provider)
-    monkeypatch.setattr("app.api.routes.retrieval.search", lambda db, query, limit=10, topic_id=None: [
+    monkeypatch.setattr("app.api.paper_routes.configured_provider", lambda settings: provider)
+    monkeypatch.setattr("app.api.paper_routes.retrieval.search", lambda db, query, limit=10, topic_id=None: [
         {"evidence_id": chunk.id, "paper_id": chunk.paper_id} for chunk in db.query(EvidenceChunk).filter_by(paper_id=1).all()
     ])
     try:
