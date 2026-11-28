@@ -26,6 +26,12 @@
 | 성능·접근성 | 부분 측정/기본 반응형 | 실제 대용량·느린 요청 프로파일, 키보드/스크린리더/대비, 사용자 task 평가 필요 |
 | 코드 구조 | 도메인별 분리 진행 | 일부 큰 API/service와 유사한 관리 화면이 남음. 무조건 더 쪼개지 말고 책임·호출·실패 경계를 기준으로 점진 정리 |
 
+## 이번 후속 점검에서 수정한 결함
+
+| ID | 발견 내용 | 수정 | 검증 |
+|---|---|---|---|
+| AUDIT-TOOLS-001 | `/api/analysis/tools`가 앱 존재만 확인하고 Gwyddion `2.71`, ilastik `1.4.2`를 고정값으로 반환해 설치된 실제 버전처럼 보이게 했다. | GSAS-II/ilastik 앱은 `Info.plist`에서, Gwyddion은 실행 파일 `--version` 출력에서 버전을 읽는다. 버전을 확인할 수 없으면 `null`로 남기며 설치 여부와 버전 확인 여부를 분리한다. | `backend/tests/test_analysis_tool_versions.py`의 임시 앱·모의 실행 파일 회귀 테스트 통과. 전체 백엔드 테스트 및 frontend build 결과는 아래 참조. |
+
 ## 이번에 반영한 제품 정리
 
 - 고채도 네온/남색 중심 workstation 위에 별도 따뜻한 뉴트럴 테마를 얹었다. 작업 흐름과 계산/API 동작은 변경하지 않았다.
@@ -36,9 +42,11 @@
 
 ## 검증
 
-- Frontend production build: 성공.
+- Backend 전체: `281 passed, 422 warnings` (2026-11-28, Python 3.12 가상환경).
+- Frontend production build: 성공 (Vite 6.4.5, 1767 modules; 이번 빌드에서 별도 chunk-size 경고 없음).
 - Qwen 3.5 4B UI 응답: 이전 격리 테스트에서 502 `invalid response shape`를 재현했다. 이 turn에서 mock 기반 복구 회귀 테스트 3개가 통과했지만, 실제 Qwen 호출은 하지 않아 실제 모델 동작의 수정 여부는 미검증이다.
-- Backend 전체 테스트, 실제 PHREEQC 및 OpenFOAM solver 실행, 브라우저의 변경 후 시각 확인은 아직 안 됨.
+- 이번 후속 수정의 도구 버전 회귀 테스트: `1 passed`.
+- 실제 Qwen 호출, PHREEQC/OpenFOAM solver의 과학적 참조값 대조, 변경 후 브라우저 시각 확인은 하지 않았다. 시뮬레이터 설치·계산기 테스트와 과학적 타당성 검증은 구분한다.
 
 ## 코드 작성 규칙
 

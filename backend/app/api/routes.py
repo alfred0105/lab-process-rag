@@ -4,7 +4,9 @@ import math
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import os
+import plistlib
 import shutil
+import subprocess
 
 import httpx
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
@@ -592,8 +594,6 @@ def analysis_tools():
     specialist_versions = {}
     if specialist_python.exists():
         try:
-            import subprocess
-
             output = subprocess.check_output(
                 [
                     str(specialist_python),
@@ -608,19 +608,48 @@ def analysis_tools():
             )
         except (OSError, subprocess.SubprocessError):
             pass
+
+    # 설치 여부만으로 버전을 추정하지 않는다. 앱 번들의 선언값이나
+    # 실행 파일이 직접 보고한 버전만 UI에 표시하고, 확인 불가하면 비워 둔다.
     gsas_app = next(Path.home().glob("g2main*/GSAS-II/GSAS-II.app"), None)
     gwyddion_binary = shutil.which("gwyddion")
     ilastik_app = next(
         (path for path in (Path.home() / "Applications").glob("ilastik*.app")), None
     )
+    bundle_versions = {}
+    for tool_id, app in (("gsas_ii", gsas_app), ("ilastik", ilastik_app)):
+        if app is None:
+            bundle_versions[tool_id] = None
+            continue
+        try:
+            with (app / "Contents/Info.plist").open("rb") as manifest:
+                metadata = plistlib.load(manifest)
+            bundle_versions[tool_id] = metadata.get(
+                "CFBundleShortVersionString"
+            ) or metadata.get("CFBundleVersion")
+        except (OSError, plistlib.InvalidFileException, ValueError):
+            bundle_versions[tool_id] = None
+
+    gwyddion_version = None
+    if gwyddion_binary:
+        try:
+            gwyddion_version = subprocess.check_output(
+                [gwyddion_binary, "--version"],
+                text=True,
+                stderr=subprocess.STDOUT,
+                timeout=5,
+            ).strip()[:120] or None
+        except (OSError, subprocess.SubprocessError):
+            pass
+
     installed = {
         "gsas_ii": {
             "installed": bool(gsas_app),
-            "version": "installed" if gsas_app else None,
+            "version": bundle_versions["gsas_ii"],
         },
         "gwyddion": {
             "installed": bool(gwyddion_binary),
-            "version": "2.71" if gwyddion_binary else None,
+            "version": gwyddion_version,
         },
         "hyperspy_exspy": {
             "installed": all(
@@ -642,7 +671,7 @@ def analysis_tools():
         },
         "ilastik": {
             "installed": bool(ilastik_app),
-            "version": "1.4.2" if ilastik_app else None,
+            "version": bundle_versions["ilastik"],
         },
     }
 
