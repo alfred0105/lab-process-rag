@@ -226,6 +226,13 @@ const KoreanOptimizationStage2:Record<string,string>={
 };
 const LanguageContext = createContext<LanguageContextValue | null>(null);
 const KoreanWorkspaceUi: Record<string, string> = {
+  'Cancel edit': '수정 취소',
+  'Edit experiment details': '실험 정보 수정',
+  'Duration (minutes)': '진행 시간 (분)',
+  'Editing these details keeps the process steps, results, and attached files unchanged.': '이 정보만 수정하며 공정 단계, 결과, 첨부 파일은 그대로 보존합니다.',
+  'Save changes': '변경 사항 저장',
+  'in progress': '진행 중',
+  'inconclusive': '판정 보류',
   'Analyze measurements': '측정 데이터 분석',
   'Open simulations': '시뮬레이션 열기',
   'Closed-loop experiment campaign': '반복 실험 캠페인',

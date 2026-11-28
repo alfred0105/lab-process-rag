@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Archive, Camera, Clock3, CopyPlus, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { Archive, Camera, Clock3, CopyPlus, Pencil, Plus, RefreshCw, Save, Trash2, X } from 'lucide-react';
 import { api } from '../api/client';
 import { useLanguage } from '../language';
 import type { AnalysisRun, Experiment, ExperimentMethod, MethodCondition, MethodVersion, ResearchTopic, Step } from '../types';
@@ -19,6 +19,7 @@ export default function ProcessTimeline({ topic, onArchive, onChanged, activeExp
   const [notice,setNotice]=useState('');
   const [captions, setCaptions] = useState<Record<number, string>>({});
   const [editingSubexperiment, setEditingSubexperiment] = useState<StageExperiment | null>(null);
+  const [editingRunMetadata, setEditingRunMetadata] = useState(false);
   const [showSubexperimentForm, setShowSubexperimentForm] = useState(false);
   const [branchDraft, setBranchDraft] = useState<BranchDraft|null>(null);
   const selected = runs.find((run) => run.id === selectedId) ?? null;
@@ -68,6 +69,28 @@ export default function ProcessTimeline({ topic, onArchive, onChanged, activeExp
     if (minutes == null) return t('Duration not recorded');
     const hours = Math.floor(minutes / 60); const remaining = minutes % 60;
     return [hours ? `${hours}${t('h')}` : '', remaining ? `${remaining}${t('min')}` : ''].filter(Boolean).join(' ') || `0 ${t('min')}`;
+  };
+
+  // 기존 실험 실행과 하위 기록을 유지하면서 설명 메타데이터만 갱신한다.
+  const saveRunMetadata = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!selected || busy) return;
+    const data = new FormData(event.currentTarget);
+    const duration = String(data.get('duration_minutes') ?? '').trim();
+    setBusy(true); setError('');
+    try {
+      await api.updateExperiment(selected.id, {
+        name: String(data.get('name') ?? '').trim(),
+        target: String(data.get('target') ?? '').trim(),
+        date: String(data.get('date') ?? '').trim() || null,
+        duration_minutes: duration ? Number(duration) : null,
+        operator: String(data.get('operator') ?? '').trim() || null,
+        status: String(data.get('status') ?? selected.status),
+        notes: String(data.get('notes') ?? '').trim(),
+      });
+      setEditingRunMetadata(false); await reload(); onChanged();
+    } catch (cause) { setError(String(cause)); }
+    finally { setBusy(false); }
   };
 
   const addLog = async (event: FormEvent<HTMLFormElement>, stepId: number) => {
@@ -200,7 +223,8 @@ export default function ProcessTimeline({ topic, onArchive, onChanged, activeExp
         {viewMode==='date'&&<div className="timeline-date-groups">{dateGroups.map(([date,entries])=><section className="timeline-date-group" key={date||'undated'}><header><b>{date||t('Date not recorded')}</b><span>{entries.length} {t('experiments')}</span></header><div>{entries.map(run=>{const group=processGroups.find(item=>item.entries.some(entry=>entry.id===run.id));return <RunSelectionCard key={run.id} run={run} processName={`${t(group?.name??run.method_name??run.target)}${run.method_version_label?` v${run.method_version_label}`:''}`} selected={run.id===selected?.id} onSelect={()=>setSelectedId(run.id)}/>})}</div></section>)}</div>}{experimentTab==='results'&&!processGroups.some(group=>group.results.length)&&<div className="empty-hint">{t('No result values have been recorded yet.')}</div>}
       </section>
       {experimentTab==='results'&&selected && <>
-        <section className="timeline-accordion-panel" role="region" id={`run-panel-${selected.id}`} aria-label={selected.name}><section className="card timeline-run-summary"><div className="timeline-summary-main"><div><span className={`status ${selected.status}`}>{t(selected.status.replace('_', ' '))}</span><h3>{selected.name}</h3><p>{selected.code} · {selected.target} · {selected.method_name ?? t('No reusable method')}</p></div><div className="timeline-summary-meta"><span>{t('Date')}<b>{selected.date || '—'}</b></span><span>{t('Duration')}<b>{runDuration(selected.duration_minutes)}</b></span><span>{t('Method version')}<b>{selected.method_version_label?`v${selected.method_version_label}`:selected.method_version?`v${selected.method_version}`:'—'}</b></span></div></div>
+        <section className="timeline-accordion-panel" role="region" id={`run-panel-${selected.id}`} aria-label={selected.name}><section className="card timeline-run-summary"><div className="timeline-summary-main"><div><span className={`status ${selected.status}`}>{t(selected.status.replace('_', ' '))}</span><h3>{selected.name}</h3><p>{selected.code} · {selected.target} · {selected.method_name ?? t('No reusable method')}</p></div><div className="timeline-summary-meta"><span>{t('Date')}<b>{selected.date || '—'}</b></span><span>{t('Duration')}<b>{runDuration(selected.duration_minutes)}</b></span><span>{t('Method version')}<b>{selected.method_version_label?`v${selected.method_version_label}`:selected.method_version?`v${selected.method_version}`:'—'}</b></span><button type="button" className="button outline small" onClick={()=>setEditingRunMetadata(value=>!value)} aria-expanded={editingRunMetadata}>{editingRunMetadata?<X size={13}/>:<Pencil size={13}/>} {t(editingRunMetadata?'Cancel edit':'Edit experiment details')}</button></div></div>
+          {editingRunMetadata && <form className="timeline-run-edit" onSubmit={event=>void saveRunMetadata(event)}><div className="timeline-run-edit-grid"><label>{t('Experiment name')}<input name="name" defaultValue={selected.name} required maxLength={200}/></label><label>{t('Target material or outcome')}<input name="target" defaultValue={selected.target} required maxLength={200}/></label><label>{t('Date')}<input name="date" type="date" defaultValue={selected.date ?? ''}/></label><label>{t('Duration (minutes)')}<input name="duration_minutes" type="number" min="0" max="525600" defaultValue={selected.duration_minutes ?? ''}/></label><label>{t('Operator')}<input name="operator" defaultValue={selected.operator ?? ''}/></label><label>{t('Status')}<select name="status" defaultValue={selected.status}>{['planned','in_progress','success','failed','inconclusive'].map(status=><option value={status} key={status}>{t(status.replace('_',' '))}</option>)}</select></label><label className="wide">{t('Notes')}<textarea name="notes" rows={3} defaultValue={selected.notes ?? ''}/></label></div><p className="timeline-run-edit-note">{t('Editing these details keeps the process steps, results, and attached files unchanged.')}</p><button className="button primary small" type="submit" disabled={busy}><Save size={13}/>{busy?t('Saving…'):t('Save changes')}</button></form>}
           {!!selected.results.length && <div className="timeline-final-results"><b>{t('Final results')}</b>{selected.results.map((result, index) => <span key={`${result.key}-${index}`}>{result.key}: {result.value} {result.unit ?? ''}</span>)}</div>}
           {!!selected.observations.length && <div className="timeline-summary-observations">{selected.observations.map((item, index) => <span key={`${item.category}-${index}`}>{item.description}</span>)}</div>}
         </section>
