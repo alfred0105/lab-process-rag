@@ -22,7 +22,7 @@
 | 도구 자동 실행 DAG | 부분 연결 | 모든 도구 공통 validate→prepare→execute→verify→persist 계약, 중간 실패 복구/취소, 전체 typed handoff 필요 |
 | 시뮬레이션 타당도 | 계산 엔진 일부 연결 | PHREEQC/OpenFOAM/혼합·코팅 모델별 참조값과 실제 실험 대조 필요. 설치·템플릿 존재는 과학적 검증이 아님 |
 | 장비 데이터 분석 | 제한된 preview/adapter | XRD profile·상 후보 ground truth, AFM 표준 데이터, SEM/TEM 전문가 label 및 uncertainty 필요 |
-| 데이터·운영 보안 | 로컬 단일 사용자 중심 | 다중 사용자 인증/권한/주제 격리, 파일·DB 백업 복구 drill 필요 |
+| 데이터·운영 보안 | 로컬 단일 사용자 중심; SQLite 백업을 임시 복원 검증 | 다중 사용자 인증/권한/주제 격리, 업로드 파일과 DB 일관 복구, 중단·손상 복구 drill 필요 |
 | 성능·접근성 | 부분 측정/기본 반응형 | 실제 대용량·느린 요청 프로파일, 키보드/스크린리더/대비, 사용자 task 평가 필요 |
 | 코드 구조 | 도메인별 분리 진행 | 일부 큰 API/service와 유사한 관리 화면이 남음. 무조건 더 쪼개지 말고 책임·호출·실패 경계를 기준으로 점진 정리 |
 
@@ -32,6 +32,7 @@
 |---|---|---|---|
 | AUDIT-TOOLS-001 | `/api/analysis/tools`가 앱 존재만 확인하고 Gwyddion `2.71`, ilastik `1.4.2`를 고정값으로 반환해 설치된 실제 버전처럼 보이게 했다. | GSAS-II/ilastik 앱은 `Info.plist`에서, Gwyddion은 실행 파일 `--version` 출력에서 버전을 읽는다. 버전을 확인할 수 없으면 `null`로 남기며 설치 여부와 버전 확인 여부를 분리한다. | `backend/tests/test_analysis_tool_versions.py`의 임시 앱·모의 실행 파일 회귀 테스트 통과. 전체 백엔드 테스트 및 frontend build 결과는 아래 참조. |
 | AUDIT-TIME-001 | 애플리케이션과 SQLAlchemy 모델 기본값, workflow fixture가 deprecated `datetime.utcnow()`를 사용해 전체 테스트에서 반복 경고를 냈다. | `app.db.time.utc_now_naive()`를 공통으로 사용한다. 기존 SQLite `DateTime` 열에 맞춰 UTC instant를 만든 뒤 timezone 표시만 제거하여 데이터 저장 형식과 비교 규칙을 유지한다. | 전체 pytest 경고가 직전 실행의 422개에서 6개로 감소했다. 새 회귀 테스트가 반환값의 naive UTC 성질을 검증한다. |
+| AUDIT-BACKUP-001 | 마이그레이션 전 백업 구현이 있지만, 임시 DB 파일을 복원하여 행과 무결성을 확인하는 자동 복구 drill이 없었다. | 시작 시 schema mismatch에서 사용하는 SQLite online backup 경로를 임시 DB 대상으로 실행하는 회귀 테스트를 추가했다. 복사 복구본의 integrity와 저장 행을 검사한다. | `backend/tests/test_backup_restore.py` 통과; 실제 운영 DB와 파일은 사용하지 않음. 업로드 파일과 DB의 동시 복구는 여전히 미검증이다. |
 
 ## 이번에 반영한 제품 정리
 
@@ -43,7 +44,7 @@
 
 ## 검증
 
-- Backend 전체: `282 passed, 6 warnings` (2026-11-28, Python 3.12 가상환경). 경고는 남은 SWIG 및 Starlette/httpx 의존성 deprecation이다.
+- Backend 전체: `283 passed, 6 warnings` (2026-11-28, Python 3.12 가상환경; isolated backup/restore test 포함). 경고는 남은 SWIG 및 Starlette/httpx 의존성 deprecation이다.
 - Frontend production build: 성공 (Vite 6.4.5, 1767 modules; 이번 빌드에서 별도 chunk-size 경고 없음).
 - Qwen 3.5 4B UI 응답: 이전 격리 테스트에서 502 `invalid response shape`를 재현했다. mock 기반 복구 회귀 테스트 3개는 통과했지만, 실제 Qwen 호출은 하지 않아 실제 모델 동작의 수정 여부는 미검증이다.
 - 이번 후속 수정의 도구 버전 회귀 테스트: `1 passed`.
