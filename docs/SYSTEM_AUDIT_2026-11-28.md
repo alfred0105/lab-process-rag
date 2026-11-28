@@ -32,7 +32,8 @@
 |---|---|---|---|
 | AUDIT-TOOLS-001 | `/api/analysis/tools`가 앱 존재만 확인하고 Gwyddion `2.71`, ilastik `1.4.2`를 고정값으로 반환해 설치된 실제 버전처럼 보이게 했다. | GSAS-II/ilastik 앱은 `Info.plist`에서, Gwyddion은 실행 파일 `--version` 출력에서 버전을 읽는다. 버전을 확인할 수 없으면 `null`로 남기며 설치 여부와 버전 확인 여부를 분리한다. | `backend/tests/test_analysis_tool_versions.py`의 임시 앱·모의 실행 파일 회귀 테스트 통과. 전체 백엔드 테스트 및 frontend build 결과는 아래 참조. |
 | AUDIT-TIME-001 | 애플리케이션과 SQLAlchemy 모델 기본값, workflow fixture가 deprecated `datetime.utcnow()`를 사용해 전체 테스트에서 반복 경고를 냈다. | `app.db.time.utc_now_naive()`를 공통으로 사용한다. 기존 SQLite `DateTime` 열에 맞춰 UTC instant를 만든 뒤 timezone 표시만 제거하여 데이터 저장 형식과 비교 규칙을 유지한다. | 전체 pytest 경고가 직전 실행의 422개에서 6개로 감소했다. 새 회귀 테스트가 반환값의 naive UTC 성질을 검증한다. |
-| AUDIT-BACKUP-001 | 마이그레이션 전 백업 구현이 있지만, 임시 DB 파일을 복원하여 행과 무결성을 확인하는 자동 복구 drill이 없었다. | 시작 시 schema mismatch에서 사용하는 SQLite online backup 경로를 임시 DB 대상으로 실행하는 회귀 테스트를 추가했다. 복사 복구본의 integrity와 저장 행을 검사한다. | `backend/tests/test_backup_restore.py` 통과; 실제 운영 DB와 파일은 사용하지 않음. 업로드 파일과 DB의 동시 복구는 여전히 미검증이다. |
+| AUDIT-BACKUP-001 | 마이그레이션 전 백업 구현이 있지만, 임시 DB 파일을 복원하여 행과 무결성을 확인하는 자동 복구 drill이 없었다. | 시작 시 schema mismatch에서 사용하는 SQLite online backup 경로를 임시 DB 대상으로 실행하는 회귀 테스트를 추가했다. 복사 복구본의 integrity, FK, 저장 행을 검사한다. | `backend/tests/test_backup_restore.py` 통과; 실제 운영 DB와 파일은 사용하지 않음. 업로드 파일과 DB의 동시 복구는 여전히 미검증이다. |
+| AUDIT-DB-001 | 현재 SQLite 데이터베이스의 선언된 참조 무결성과 파일 무결성이 최신 점검 결과로 기록되지 않았다. | 사용자 DB에 쓰지 않는 `mode=ro` 연결로 `PRAGMA integrity_check`와 `PRAGMA foreign_key_check`를 실행했다. | 현재 local DB: `integrity_check=ok`, FK 위반 0건. 애플리케이션 JSON 참조, 중복 업무 키, conversion-failure catalog는 별도 검토가 필요하다. |
 
 ## 이번에 반영한 제품 정리
 
