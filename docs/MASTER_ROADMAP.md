@@ -696,3 +696,16 @@ Evidence and exact measurements: [`PHASE6_EARLY_EXIT_RESEARCH.md`](PHASE6_EARLY_
 | DATA-05 | 교반 CFD를 공개 PIV/PSV reference로 점검 | P9/P1 | IMPLEMENTED | `data/validation/downloads/stirred_tank_piv.zip` | RODARE 161,890,899 B 원본 내려받음; upstream MD5와 local MD5 일치; solver data parsing 및 case matching 미완료 | 이번 변경 / 90 mm baffled Rushton geometry; mag-stir bar reference 아님 |
 | DATA-06 | 실제 magnetic stir-bar PIV, JEV action gold labels, 통합 E2E next-experiment benchmark 확보 | P9/P0 | IN_PROGRESS | `docs/VALIDATION_DATASETS.md` DATA-06/10/14 | magnetic stir-bar 조건을 맞춘 공개 PIV와 action labels 미확보; instrument sample datasets now separately acquired | 실제 stir-bar PIV/연구자 실측, 독립 전문가 action labels 필요 |
 | DATA-07 | AFM/SEM/TEM의 라이선스가 확인된 정량 분할 기준 자료 수집 및 분리 | P9/P0 | IMPLEMENTED | `data/validation/measurements/afm_afmlevel/`, `data/validation/measurements/sem_microstructure/`, `data/validation/measurements/sem_nist/`, `data/validation/measurements/tem_cobalt_oxide/` | afMLevel 5-pair sample, MetalDAM real microstructure masks, NIST SEM simulation masks/metrics, Co3O4 TEM archive obtained; SHA/MD5/CRC and license caveats recorded. App parser/measurement accuracy not tested | 이번 변경 / domain-specific masks, instrument calibration and analysis evaluator still needed |
+
+## 전체 실행·속도 점검 (2026-11-28)
+
+검증 세부사항과 과학적 제한은 [`docs/VALIDATION_AND_PERFORMANCE_2026-11-28.md`](VALIDATION_AND_PERFORMANCE_2026-11-28.md)에 기록한다. 소프트웨어 경로가 실제로 응답한 것과 과학적 정확도가 검증된 것을 구별한다.
+
+| ID | 요구사항 | Phase/Priority | 상태 | 관련 코드·검증 | 완료 조건 및 남은 의존성 |
+|---|---|---|---|---|---|
+| RUN-001 | 외부 AFM float TIFF를 원본 정밀도로 받아 분석하고 큰 회귀행렬 없이 평면을 제거 | P9/P0 | VERIFIED (입력·계산 계약) | `material_analysis/service.py`, actual afMLevel 5-sample test, API upload/original artifact test; 512×512 plane-fit core 6.58× measured speedup with numerical equivalence | 재료 표준시료의 절대 거칠기/높이 accuracy는 별도 |
+| RUN-002 | PHREEQC pH sweep API를 request schema와 일치시켜 실행 | P9/P0 | VERIFIED (API smoke) | `simulation_routes.py`; regression test; local API returns 5 sweep points | 수열 침전·핵생성·성장 예측은 제공 범위 아님 |
+| RUN-003 | 설치된 lightweight simulator endpoints와 OpenFOAM을 로컬에서 구동 | P9/P1 | VERIFIED (runtime smoke only) | 10/10 simulation endpoints HTTP 200; OpenFOAM-14 `simpleRushtonMRF`, 20 s, solver End | 실측 PIV 검증 안 됨. Magnetic stir-bar CFD와 맞는 reference data 필요 |
+| RUN-004 | 현재 설정된 Gemma의 응답·근거 형식·메모리 직렬화 경로 점검 | P9/P1 | VERIFIED (runtime/schema only) | `gemma4:12b`; JSON and Claim schema passed, no-evidence case returned UNKNOWN; local 4096-token/1-request profile | 재료과학 정확도·citation recall 전문가 평가 미완료 |
+| RUN-005 | 공개 문헌 데이터를 실제 JEV→analysis→Gemma→GPBO 다음 후보의 통합 정확도 평가 | P9/P0 | IN_PROGRESS | 7 campaign/125 rows API browse and summary pass; fixed ridge literature baseline executed | JEV gold labels, source-aware independent holdout, approved lab outcomes, analysis metrics and end-to-end recommendation evaluator required |
+| RUN-006 | 통합된 최적화 UI에서 주요 사용자 경로를 브라우저로 확인 | P9/P1 | VERIFIED (local browser E2E) | `frontend/e2e/b_optimization_sandbox.spec.ts`, `frontend/e2e/phase8_unified_workspace.spec.ts`, `frontend/e2e/workflow.spec.ts` | Playwright 전체 9개 통과: 단일·다목적 GP, 접이식 결정 모델/캠페인, 논문 뷰어, PHREEQC 승인 및 XRD 영속 작업 | 실제 연구자 사용성 및 외부 장비자료 과학 정확도는 별도 검증 필요 |

@@ -41,6 +41,22 @@ def _seed_simulation(sessions, *, demo=False, status="completed"):
     return output
 
 
+def test_aqueous_equilibrium_sweep_api_accepts_its_declared_request_schema(tmp_path):
+    client, _sessions = _client_for(tmp_path)
+    try:
+        with client:
+            response = client.post("/api/simulations/aqueous-equilibrium/sweep", json={
+                "temperature_c": 25, "pH_min": 6, "pH_max": 8, "points": 3,
+                "totals_molal": {"Ca": 0.001, "C(4)": 0.001}, "phases": ["Calcite"],
+            })
+        assert response.status_code == 200, response.text
+        result = response.json()
+        assert result["status"] == "EQUILIBRIUM_SWEEP_ESTIMATE"
+        assert [item["pH"] for item in result["points"]] == [6.0, 7.0, 8.0]
+    finally:
+        app.dependency_overrides.clear()
+
+
 def test_integrated_analysis_includes_completed_simulation_as_separate_output(tmp_path, monkeypatch):
     client, sessions = _client_for(tmp_path)
     topic_id, experiment_id, simulation_id = _seed_simulation(sessions)

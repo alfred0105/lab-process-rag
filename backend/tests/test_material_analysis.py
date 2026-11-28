@@ -1,8 +1,10 @@
 import io
+from pathlib import Path
 
 import numpy as np
 from PIL import Image
 import pytest
+import tifffile
 
 from app.services.material_analysis.service import AnalysisInputError, analyze, convert_xrd_axis, convert_xrd_result_axis
 
@@ -125,6 +127,47 @@ def test_afm_non_finite_and_ragged_height_maps_are_rejected():
         analyze("afm", b"0,1,2\n3,nan,5\n6,7,8", "nan.csv")
     with pytest.raises(AnalysisInputError, match="rectangular"):
         analyze("afm", b"0,1,2\n3,4\n5,6,7", "ragged.csv")
+
+
+def test_afm_registered_float_tiff_reference_subset_loads_without_image_quantization():
+    # 공개 afMLevel TIFF를 실제 AFM 입력 경로로 읽어 float 높이 배열을 유지하는지 확인한다.
+    root = Path(__file__).resolve().parents[2]
+    sample = root / "data/validation/measurements/afm_afmlevel/test"
+    for index in range(5):
+        raw_path = sample / "Image" / f"test_image_{index:03d}.tiff"
+        reference_path = sample / "Levelled" / f"test_levelled_{index:03d}.tiff"
+        mask_path = sample / "Mask" / f"test_mask_{index:03d}.csv"
+        raw = tifffile.imread(raw_path)
+        reference = tifffile.imread(reference_path)
+        mask = np.loadtxt(mask_path, delimiter=",")
+        assert raw.dtype == np.float32
+        assert reference.dtype == np.float32
+        assert raw.ndim == reference.ndim == 2
+        assert raw.shape == reference.shape == mask.shape
+        assert set(np.unique(mask)) <= {0, 1}
+
+        result = analyze("afm", raw_path.read_bytes(), raw_path.name).result
+        assert result["input_format"] == "float_or_numeric_tiff"
+        assert result["grid_shape_px"] == {"rows": raw.shape[0], "columns": raw.shape[1]}
+        assert all(np.isfinite(result[key]) for key in ("Sa", "Sq", "Sz"))
+        assert all(result[key] >= 0 for key in ("Sa", "Sq", "Sz"))
+
+
+def test_afm_plane_fit_preserves_reference_least_squares_roughness():
+    yy, xx = np.indices((18, 21), dtype=float)
+    rng = np.random.default_rng(723)
+    grid = 0.27 * xx - 0.13 * yy + 4 + rng.normal(0, 0.2, size=xx.shape)
+    design = np.column_stack((xx.ravel(), yy.ravel(), np.ones(grid.size)))
+    plane, *_ = np.linalg.lstsq(design, grid.ravel(), rcond=None)
+    leveled = grid - (plane[0] * xx + plane[1] * yy + plane[2])
+    centered = leveled - leveled.mean()
+    content = "\n".join(",".join(f"{value:.14f}" for value in row) for row in grid).encode()
+
+    result = analyze("afm", content, "reference.csv").result
+
+    assert result["Sa"] == pytest.approx(np.mean(np.abs(centered)), rel=1e-10, abs=1e-12)
+    assert result["Sq"] == pytest.approx(np.sqrt(np.mean(centered ** 2)), rel=1e-10, abs=1e-12)
+    assert result["Sz"] == pytest.approx(np.ptp(leveled), rel=1e-10, abs=1e-12)
 
 
 def test_microscopy_creates_retrievable_binary_mask_and_calibrated_area():

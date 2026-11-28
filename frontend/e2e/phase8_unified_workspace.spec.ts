@@ -6,7 +6,7 @@ test('dark workstation keeps topic context while navigating analysis and campaig
 
   await expect(page.getByLabel('공정 캔버스')).toBeVisible();
   await expect(page.locator('.topbar .topic-switch')).toHaveText('Playwright isolated synthetic topic ▾');
-  await expect(page.locator('.app-workstation-sidebar .app-nav-item')).toHaveCount(11);
+  await expect(page.locator('.app-workstation-sidebar .app-nav-item')).toHaveCount(8);
   await expect(page.locator('.workstation-nav')).toHaveCount(0);
   await expect(page.getByLabel('공정 캔버스')).toBeVisible();
   await expect(page.getByText('이 방법 버전에는 공정 단계가 없습니다')).toBeVisible();
@@ -14,7 +14,8 @@ test('dark workstation keeps topic context while navigating analysis and campaig
   await page.locator('.app-workstation-sidebar .app-nav-item').filter({ hasText: '분석' }).click();
   await expect(page.getByText('저장형 과학 분석 흐름')).toBeVisible();
 
-  await page.locator('.app-workstation-sidebar .app-nav-item').filter({ hasText: '최적화 캠페인' }).click();
+  await page.locator('.app-workstation-sidebar .app-nav-item').filter({ hasText: '최적화' }).click();
+  await page.locator('.related-tools-disclosure summary').filter({ hasText: '반복 실험 캠페인' }).click();
   await expect(page.getByRole('heading', { name: '실험 최적화 캠페인' })).toBeVisible();
   await expect(page.getByText('실험 기록 (선택)')).toBeVisible();
 });

@@ -10,6 +10,7 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage
 from scipy.signal import find_peaks
+import tifffile
 
 
 class AnalysisInputError(ValueError):
@@ -149,7 +150,23 @@ def analyze_xrd(data: bytes, filename: str, x_unit: str = "2theta_deg") -> Analy
     })
 
 
-def _parse_numeric_grid(data: bytes) -> np.ndarray:
+def _parse_numeric_grid(data: bytes, filename: str) -> np.ndarray:
+    # AFM 원본 float TIFF는 영상 밝기로 바꾸면 높이 데이터가 손실된다.
+    # 수치 배열로 직접 읽어 높이 단위와 실수 정밀도를 그대로 유지한다.
+    if filename.lower().endswith((".tif", ".tiff")):
+        try:
+            grid = tifffile.imread(io.BytesIO(data))
+        except (tifffile.TiffFileError, ValueError, OSError) as exc:
+            raise AnalysisInputError("AFM TIFF height map could not be read as a numeric array.") from exc
+        if grid.ndim != 2 or grid.dtype.kind not in "fiu":
+            raise AnalysisInputError("AFM TIFF must be a single two-dimensional numeric height map.")
+        if grid.shape[0] < 3 or grid.shape[1] < 3:
+            raise AnalysisInputError("AFM height grid must be at least 3×3 values.")
+        grid = np.asarray(grid, dtype=np.float64)
+        if not np.isfinite(grid).all():
+            raise AnalysisInputError("AFM height map contains non-finite values.")
+        return grid
+
     rows: list[list[float]] = []
     for line in data.decode("utf-8-sig", errors="replace").splitlines():
         cleaned = line.strip()
@@ -172,17 +189,28 @@ def _parse_numeric_grid(data: bytes) -> np.ndarray:
 
 def analyze_afm(data: bytes, filename: str, height_unit: str = "nm") -> AnalysisOutput:
     """Plane-level an AFM height grid, then compute standard descriptive roughness."""
-    grid = _parse_numeric_grid(data)
+    grid = _parse_numeric_grid(data, filename)
     height, width = grid.shape
-    yy, xx = np.indices(grid.shape, dtype=float)
-    design = np.column_stack((xx.ravel(), yy.ravel(), np.ones(grid.size)))
-    plane, *_ = np.linalg.lstsq(design, grid.ravel(), rcond=None)
-    leveled = grid - (plane[0] * xx + plane[1] * yy + plane[2])
+    if height < 3 or width < 3:
+        raise AnalysisInputError("AFM height grid must be at least 3×3 values.")
+    # 규칙 격자의 x·y·상수 항은 중심 좌표에서 서로 직교한다.
+    # (픽셀 수×3) 회귀 행렬 대신 축 평균과 1D 내적으로 기울기를 구해
+    # 대형 AFM 이미지에서 수백 MB까지 커질 수 있는 임시 행렬을 피한다.
+    x_centered = np.arange(width, dtype=np.float64) - (width - 1) / 2
+    y_centered = np.arange(height, dtype=np.float64) - (height - 1) / 2
+    mean_height = float(grid.mean())
+    slope_x = float(np.dot(x_centered, grid.mean(axis=0) - mean_height) / np.dot(x_centered, x_centered))
+    slope_y = float(np.dot(y_centered, grid.mean(axis=1) - mean_height) / np.dot(y_centered, y_centered))
+    leveled = np.array(grid, dtype=np.float64, copy=True)
+    leveled -= mean_height
+    leveled -= slope_x * x_centered[None, :]
+    leveled -= slope_y * y_centered[:, None]
     centered = leveled - float(leveled.mean())
     return AnalysisOutput("afm.plane_level_roughness.v1", {
         "analysis_kind": "surface_topography_metrics",
         "filename": filename,
         "grid_shape_px": {"rows": int(height), "columns": int(width)},
+        "input_format": "float_or_numeric_tiff" if filename.lower().endswith((".tif", ".tiff")) else "delimited_numeric_grid",
         "height_unit": height_unit,
         "leveling": "least_squares_plane",
         "Sa": float(np.mean(np.abs(centered))),
@@ -272,8 +300,8 @@ def analyze(modality: str, data: bytes, filename: str, *, xrd_x_unit: str = "2th
             raise AnalysisInputError("XRD pilot accepts .xy, .xye, .csv, .txt, or .dat numeric patterns.")
         return analyze_xrd(data, filename, xrd_x_unit)
     if normalized == "afm":
-        if suffix not in {"csv", "txt", "dat"}:
-            raise AnalysisInputError("AFM pilot accepts rectangular .csv, .txt, or .dat numeric height grids.")
+        if suffix not in {"csv", "txt", "dat", "tif", "tiff"}:
+            raise AnalysisInputError("AFM accepts rectangular .csv/.txt/.dat grids or single-plane numeric .tif/.tiff height maps.")
         return analyze_afm(data, filename, afm_height_unit)
     if normalized in {"sem", "tem"}:
         if suffix not in {"png", "jpg", "jpeg", "tif", "tiff"}:

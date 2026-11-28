@@ -1,4 +1,5 @@
 import io
+from pathlib import Path
 
 import numpy as np
 from fastapi.testclient import TestClient
@@ -53,6 +54,21 @@ def test_analysis_api_persists_original_and_mask_with_provenance(tmp_path, monke
             tools = client.get("/api/analysis/tools")
             assert tools.status_code == 200
             assert {item["modality"] for item in tools.json()["pilot_tools"]} == {"xrd", "afm", "sem|tem"}
+
+            # 수집한 공개 AFM float TIFF가 실제 저장 API를 지나도 원본 바이트와 분석값을 보존하는지 확인한다.
+            afm_path = Path(__file__).resolve().parents[2] / "data/validation/measurements/afm_afmlevel/test/Image/test_image_000.tiff"
+            afm_bytes = afm_path.read_bytes()
+            afm_response = client.post(
+                "/api/analysis/run",
+                data={"modality": "afm", "topic_id": str(topic_id), "afm_height_unit": "nm"},
+                files={"file": (afm_path.name, afm_bytes, "image/tiff")},
+            )
+            assert afm_response.status_code == 200, afm_response.text
+            afm_run = afm_response.json()
+            assert afm_run["result"]["input_format"] == "float_or_numeric_tiff"
+            assert afm_run["result"]["grid_shape_px"] == {"rows": 256, "columns": 256}
+            assert afm_run["sha256"]
+            assert client.get(f"/api/analysis/runs/{afm_run['id']}/original?topic_id={topic_id}").content == afm_bytes
 
             response = client.post("/api/analysis/run", data={"modality": "tem", "topic_id": str(topic_id), "pixel_size_nm": "0.5", "foreground": "bright"}, files={"file": ("image.png", buffer.getvalue(), "image/png")})
             assert response.status_code == 200, response.text

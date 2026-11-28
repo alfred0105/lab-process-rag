@@ -3,7 +3,8 @@ import { expect, test } from '@playwright/test';
 test('Phase 6 shared-transformer panel reads checkpoint status without enabling execution', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: /Playwright isolated synthetic topic/ }).click();
-  await page.locator('.app-nav-item').filter({ hasText: 'AI 판단' }).click();
+  await page.locator('.app-nav-item').filter({ hasText: /최적화|Optimization/ }).click();
+  await page.locator('.related-tools-disclosure summary').filter({ hasText: '결정 모델 검토' }).click();
   await expect(page.getByText('공유 Transformer 판단 실험')).toBeVisible();
   await expect(page.getByText(/체크포인트/)).toBeVisible();
   const models = await page.request.get('/api/decisions/hybrid/models');

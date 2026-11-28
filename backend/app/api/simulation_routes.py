@@ -328,7 +328,6 @@ def aqueous_equilibrium(payload: AqueousEquilibriumRequest):
 @router.post("/simulations/aqueous-equilibrium/sweep")
 def aqueous_equilibrium_sweep(payload: AqueousSweepRequest):
     values = payload.model_dump()
-    values.pop("pH")
     try:
         return sweep_aqueous_equilibrium(**values)
     except ValueError as exc:
