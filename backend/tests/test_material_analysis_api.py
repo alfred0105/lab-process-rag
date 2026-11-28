@@ -6,7 +6,7 @@ from PIL import Image
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from app.api import routes
+from app.api import analysis_routes
 from app.db.database import Base, get_db
 from app.main import app
 from app.db.models import ScientificObservation
@@ -16,7 +16,7 @@ def test_analysis_api_persists_original_and_mask_with_provenance(tmp_path, monke
     test_engine = create_engine(f"sqlite:///{tmp_path / 'analysis.db'}", connect_args={"check_same_thread": False})
     TestSession = sessionmaker(bind=test_engine, autoflush=False, autocommit=False)
     Base.metadata.create_all(bind=test_engine)
-    monkeypatch.setattr(routes, "ANALYSIS_ROOT", tmp_path / "analysis-files")
+    monkeypatch.setattr(analysis_routes, "ANALYSIS_ROOT", tmp_path / "analysis-files")
 
     def get_test_db():
         session = TestSession()
@@ -70,7 +70,7 @@ def test_analysis_api_persists_original_and_mask_with_provenance(tmp_path, monke
                 assert manifest["review_status"] in {"PENDING","COMPUTED"}
             assert client.get(run["result"]["mask_url"]).content
             assert client.get(f"/api/analysis/runs/{run['id']}/original?topic_id={topic_id}").content == buffer.getvalue()
-            original_path=routes.ANALYSIS_ROOT/provenance["original_artifact"]["path"]
+            original_path=analysis_routes.ANALYSIS_ROOT/provenance["original_artifact"]["path"]
             original_path.write_bytes(b"altered after save")
             assert client.get(f"/api/analysis/runs/{run['id']}/original?topic_id={topic_id}").status_code==409
             original_path.write_bytes(buffer.getvalue())
@@ -153,7 +153,7 @@ def test_analysis_api_persists_original_and_mask_with_provenance(tmp_path, monke
                     assert "filename" not in source
                     return {"summary": "이미지 분할 미리보기 결과입니다.", "review_notes": ["입자 경계를 원본과 대조하세요."]}
 
-            monkeypatch.setattr(routes, "configured_provider", lambda _settings: FakeGemma())
+            monkeypatch.setattr(analysis_routes, "configured_provider", lambda _settings: FakeGemma())
             explanation = client.post(f"/api/analysis/runs/{run['id']}/explain?topic_id={topic_id}")
             assert explanation.status_code == 200, explanation.text
             assert explanation.json()["analysis_run_id"] == run["id"]
