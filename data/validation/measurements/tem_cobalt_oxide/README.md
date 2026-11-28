@@ -1,0 +1,7 @@
+# Co₃O₄ nanoparticle TEM segmentation reference
+
+Source: Cho & Scott, *Transmission electron microscopy images and deep Learning-predicted segmentation for statistical analysis of cobalt oxide nanoparticles*, Zenodo DOI `10.5281/zenodo.14927582`, dataset release CC BY 4.0; associated article: Cho et al., *Size-Resolved Shape Evolution in Inorganic Nanocrystals Captured via High-Throughput Deep Learning-Driven Statistical Characterization*, DOI `10.1021/acsnano.4c09312`.
+
+`Segmented_images.zip` (28,497,230 bytes) is the compact segmentation-results archive. Its Zenodo MD5 and full ZIP CRC were verified. The archive contains nine HDF5 datasets (plus ZIP metadata). It contains nine HDF5 files, each approximately 671 MB uncompressed. Keep the archive compressed by default and load one HDF5 file/sample at a time; do not expand the full set as a routine test. The source study reports manually annotated training images and model-predicted segmentation for broader data, so do not label every mask as human ground truth without checking the HDF5 fields and source protocol.
+
+The article studies sol-gel Co₃O₄ nanoparticle size/shape across cobalt precursor/water settings and reports calibrated high-resolution image acquisition. This is a useful domain-adjacent TEM analysis reference, but it does not validate ZnO nanorods, other microscopes, or a generic model's accuracy by itself. Preserve the original sample groups; a random HDF5 patch split would leak parent images and synthesis conditions.
