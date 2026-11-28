@@ -18,7 +18,7 @@
 | 영역 | 현재 상태 | 실제 남은 작업 |
 |---|---|---|
 | 과학적 JEV 결정 유효성 | 외부 검증 대기 | 검토된 실제 연구 라벨, 독립 holdout, calibration/abstention, 사람 검토 필요 |
-| Qwen/로컬 생성 응답 | 형식 안정성 미검증 | 현재 Qwen 3.5 4B UI 요청에서 502가 재현됨. JSON mode는 현재 Ollama runner에서 501이며, 안전한 retry/schema 처리와 실제 검증 필요 |
+| Qwen/로컬 생성 응답 | 코드 단위 재시도 구현, 실제 모델 검증 대기 | Qwen 3.5 4B UI 요청에서 502가 재현됨. JSON mode는 현재 Ollama runner에서 501. 이제 출력 토큰 하한 512, 구조 오류 시 같은 근거로 1회 재생성, 계속 실패하면 명시적인 오류를 반환한다. 실 Qwen 호출의 형식 안정성·지연은 아직 미검증 |
 | 도구 자동 실행 DAG | 부분 연결 | 모든 도구 공통 validate→prepare→execute→verify→persist 계약, 중간 실패 복구/취소, 전체 typed handoff 필요 |
 | 시뮬레이션 타당도 | 계산 엔진 일부 연결 | PHREEQC/OpenFOAM/혼합·코팅 모델별 참조값과 실제 실험 대조 필요. 설치·템플릿 존재는 과학적 검증이 아님 |
 | 장비 데이터 분석 | 제한된 preview/adapter | XRD profile·상 후보 ground truth, AFM 표준 데이터, SEM/TEM 전문가 label 및 uncertainty 필요 |
@@ -37,7 +37,7 @@
 ## 검증
 
 - Frontend production build: 성공.
-- Qwen 3.5 4B UI 응답: 이전 격리 테스트에서 502 `invalid response shape` 확인, 이번 변경으로 수정/재검증하지 않음.
+- Qwen 3.5 4B UI 응답: 이전 격리 테스트에서 502 `invalid response shape`를 재현했다. 이 turn에서 mock 기반 복구 회귀 테스트 3개가 통과했지만, 실제 Qwen 호출은 하지 않아 실제 모델 동작의 수정 여부는 미검증이다.
 - Backend 전체 테스트, 실제 PHREEQC 및 OpenFOAM solver 실행, 브라우저의 변경 후 시각 확인은 아직 안 됨.
 
 ## 코드 작성 규칙

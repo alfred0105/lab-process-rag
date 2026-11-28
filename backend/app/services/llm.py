@@ -98,7 +98,7 @@ class AISettings:
             ollama_base_url=os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/"),
             ollama_model=os.getenv("OLLAMA_MODEL", "").strip(),
             context_tokens=_bounded_int("AI_CONTEXT_TOKENS", 4096, 2048, 32768),
-            output_tokens=_bounded_int("AI_OUTPUT_TOKENS", 768, 128, 4096),
+            output_tokens=_bounded_int("AI_OUTPUT_TOKENS", 768, 512, 4096),
             keep_alive=os.getenv("OLLAMA_KEEP_ALIVE", "5m").strip(),
             request_timeout_seconds=_bounded_float("AI_REQUEST_TIMEOUT_SECONDS", 180.0, 5.0, 600.0),
             evidence_limit=_bounded_int("AI_EVIDENCE_LIMIT", 5, 1, 8),
@@ -280,49 +280,59 @@ class OllamaProvider(LLMProvider):
             {**item, "text": item["text"][: self.settings.evidence_chars_per_chunk]}
             for item in evidence_context[: self.settings.evidence_limit]
         ]
-        payload = {
-            "model": self.settings.ollama_model,
-            "messages": [
-                {"role": "system", "content": instruction},
-                {
-                    "role": "user",
-                    "content": json.dumps(
-                        {
-                            "question": prompt,
-                            "evidence": bounded_evidence,
-                            "experiment_record_text": experiment_context,
-                            "allow_general_knowledge": allow_general_knowledge,
-                        },
-                        ensure_ascii=False,
-                    ),
-                },
-            ],
-            "stream": False,
-            # Ollama's structured-output backend is not available for Gemma 4
-            # on the current Apple MLX runner. The prompt still requests JSON;
-            # we parse and validate the returned object below.
-            "think": False,
-            "keep_alive": self.settings.keep_alive,
-            "options": {
-                "num_ctx": self.settings.context_tokens,
-                "num_predict": self.settings.output_tokens,
+        messages = [
+            {"role": "system", "content": instruction},
+            {
+                "role": "user",
+                "content": json.dumps(
+                    {
+                        "question": prompt,
+                        "evidence": bounded_evidence,
+                        "experiment_record_text": experiment_context,
+                        "allow_general_knowledge": allow_general_knowledge,
+                    },
+                    ensure_ascii=False,
+                ),
             },
-        }
-        try:
-            response = httpx.post(
-                f"{self.settings.ollama_base_url}/api/chat",
-                json=payload,
-                timeout=self.settings.request_timeout_seconds,
-            )
-            response.raise_for_status()
-            body = response.json()
-            content = body.get("message", {}).get("content", "")
-            result = _parse_json_response(content)
-        except (httpx.HTTPError, ValueError, TypeError, json.JSONDecodeError) as exc:
-            raise LLMUnavailable("The local model server did not return a valid response.") from exc
-        if not isinstance(result, dict) or not isinstance(result.get("claims"), list):
-            raise LLMUnavailable("The local model returned an invalid response shape.")
-        return result
+        ]
+        result = None
+        for attempt in range(2):
+            # Qwen/Ollama의 자유 생성은 JSON 문법이나 필수 키를 간헐적으로 빠뜨린다.
+            # 첫 응답이 깨진 경우 같은 근거와 스키마로 한 번만 다시 요청한다.
+            payload = {
+                "model": self.settings.ollama_model,
+                "messages": messages,
+                "stream": False,
+                # 현재 Ollama/MLX 조합은 structured output을 제공하지 않아
+                # 응답을 로컬에서 파싱하고 API 계층에서 citation을 엄격히 검증한다.
+                "think": False,
+                "keep_alive": self.settings.keep_alive,
+                "options": {
+                    "num_ctx": self.settings.context_tokens,
+                    "num_predict": self.settings.output_tokens,
+                },
+            }
+            try:
+                response = httpx.post(
+                    f"{self.settings.ollama_base_url}/api/chat",
+                    json=payload,
+                    timeout=self.settings.request_timeout_seconds,
+                )
+                response.raise_for_status()
+                body = response.json()
+                result = _parse_json_response(body.get("message", {}).get("content", ""))
+            except httpx.TimeoutException as exc:
+                raise LLMUnavailable("The local model response timed out.") from exc
+            except (httpx.HTTPError, ValueError, TypeError, AttributeError, json.JSONDecodeError):
+                result = None
+            if isinstance(result, dict) and isinstance(result.get("claims"), list):
+                return result
+            if attempt == 0:
+                messages.insert(1, {
+                    "role": "system",
+                    "content": "The prior response was invalid. Follow the required JSON schema exactly. Return one concise UNKNOWN claim with no citations if the supplied sources cannot support a claim. Do not add facts or references.",
+                })
+        raise LLMUnavailable("The local model did not return a valid evidence response after one retry.")
 
     def summarize_paper(self, paper_title: str, evidence_context: list[dict]) -> dict:
         bounded = [

@@ -378,8 +378,18 @@ export default function App() {
               >
                 {t("Add a paper")}
               </button>
-              <button className="button outline" onClick={() => setTab("Analysis")}>{t("Analyze measurements")}</button>
-              <button className="button outline" onClick={() => setTab("Simulation")}>{t("Open simulations")}</button>
+              <button
+                className="button outline"
+                onClick={() => setTab("Analysis")}
+              >
+                {t("Analyze measurements")}
+              </button>
+              <button
+                className="button outline"
+                onClick={() => setTab("Simulation")}
+              >
+                {t("Open simulations")}
+              </button>
             </section>
           )}
           {error && (
