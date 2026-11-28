@@ -13,12 +13,18 @@ def test_schema_upgrade_backup_can_be_restored_without_losing_rows(
     source_engine = create_engine(f"sqlite:///{source_path}")
     with source_engine.begin() as connection:
         connection.execute(
-            text(
-                "CREATE TABLE research_data (id INTEGER PRIMARY KEY, value TEXT NOT NULL)"
-            )
+            text("CREATE TABLE research_parent (id INTEGER PRIMARY KEY)")
         )
         connection.execute(
-            text("INSERT INTO research_data (id, value) VALUES (1, 'preserve-me')")
+            text(
+                "CREATE TABLE research_data (id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL REFERENCES research_parent(id), value TEXT NOT NULL)"
+            )
+        )
+        connection.execute(text("INSERT INTO research_parent (id) VALUES (7)"))
+        connection.execute(
+            text(
+                "INSERT INTO research_data (id, parent_id, value) VALUES (1, 7, 'preserve-me')"
+            )
         )
 
     class ConfigStub:
@@ -50,7 +56,8 @@ def test_schema_upgrade_backup_can_be_restored_without_losing_rows(
     restored_path.write_bytes(backup_path.read_bytes())
     with sqlite3.connect(restored_path) as restored:
         assert restored.execute("PRAGMA integrity_check").fetchone() == ("ok",)
-        assert restored.execute("SELECT id, value FROM research_data").fetchall() == [
-            (1, "preserve-me")
-        ]
+        assert restored.execute("PRAGMA foreign_key_check").fetchall() == []
+        assert restored.execute(
+            "SELECT id, parent_id, value FROM research_data"
+        ).fetchall() == [(1, 7, "preserve-me")]
     source_engine.dispose()
