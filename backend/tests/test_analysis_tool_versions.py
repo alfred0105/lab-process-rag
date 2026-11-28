@@ -1,7 +1,7 @@
 import plistlib
 from pathlib import Path
 
-from app.api import analysis_routes
+from app.api import tool_routes
 
 
 def test_analysis_tool_catalog_reports_only_versions_read_from_installed_tools(tmp_path, monkeypatch):
@@ -18,15 +18,15 @@ def test_analysis_tool_catalog_reports_only_versions_read_from_installed_tools(t
     (ilastik_app / "Contents").mkdir(parents=True)
     (ilastik_app / "Contents" / "Info.plist").write_bytes(plistlib.dumps({"CFBundleName": "ilastik"}))
 
-    monkeypatch.setattr(analysis_routes.shutil, "which", lambda name: "/opt/bin/gwyddion" if name == "gwyddion" else None)
+    monkeypatch.setattr(tool_routes.shutil, "which", lambda name: "/opt/bin/gwyddion" if name == "gwyddion" else None)
 
     def installed_gwyddion_version(command, **_kwargs):
         assert command == ["/opt/bin/gwyddion", "--version"]
         return "Gwyddion 2.72\n"
 
-    monkeypatch.setattr(analysis_routes.subprocess, "check_output", installed_gwyddion_version)
+    monkeypatch.setattr(tool_routes.subprocess, "check_output", installed_gwyddion_version)
 
-    result = analysis_routes.analysis_tools()
+    result = tool_routes.analysis_tools()
     installed = {item["tool_id"]: item for item in result["specialist_adapters"]}
 
     assert installed["gsas_ii"]["installed"] is True

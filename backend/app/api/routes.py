@@ -9,6 +9,7 @@ from app.api.experiment_serialization import (
     serialize_experiment as serialize_exp,
 )
 from app.api.analysis_routes import router as analysis_router
+from app.api.tool_routes import router as tool_router
 from app.api.experiment_routes import router as experiment_router
 from app.api.paper_routes import retrieval
 from app.api.paper_routes import router as paper_router
@@ -1601,5 +1602,6 @@ def change_analysis(req: ProcessChange, db: Session = Depends(get_db)):
 
 router.include_router(experiment_router)
 router.include_router(analysis_router)
+router.include_router(tool_router)
 router.include_router(paper_router)
 router.include_router(simulation_router)
