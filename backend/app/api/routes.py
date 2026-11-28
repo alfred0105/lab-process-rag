@@ -1,108 +1,120 @@
 import json
-import uuid
 import math
-from datetime import datetime, timedelta, timezone
-from pathlib import Path
 import os
 import plistlib
 import shutil
 import subprocess
+import uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import httpx
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
-from app.db.database import DATA_ROOT, ROOT, get_db
-from app.db.models import (
-    Experiment,
-    ExperimentMaterial,
-    ExperimentMethod,
-    MethodVersion,
-    ResearchTopic,
-    ResearchMaterial,
-    ProcessStep,
-    ProcessVariable,
-    ExperimentResult,
-    FailureObservation,
-    ExperimentEnvironmentRecord,
-    ProcessStepLog,
-    ExperimentAttachment,
-    ProcessStageExperiment,
-    AssistantInteraction,
-    MaterialAnalysisRun,
-    IntegratedAnalysisSession,
-    SimulationRun,
-    ScientificObservation,
-    MeasurementReviewEvent,
-)
-from app.schemas.core import (
-    AssistantAsk,
-    SimulationInputReviewRequest,
-    ProcessVariableUpdate,
-    ExperimentMaterialIn,
-    AnalysisExplanation,
-    IntegratedAnalysisRequest,
-    IntegratedAnalysisClaim,
-    DecisionBrief,
-    DecisionOption,
-    DecisionChoiceRequest,
-    MeasurementReviewRequest,
-    Claim,
-    EvidenceStatus,
-    ExperimentIn,
-    ResearchTopicIn,
-    ResearchMaterialIn,
-    MethodIn,
-    DesignRequest,
-    ProcessChange,
-    StepLogIn,
-    StageExperimentIn,
-    ToolExecutionRequest,
-)
+
 from app.api.experiment_serialization import (
     experiment_query as exp_query,
+)
+from app.api.experiment_serialization import (
     serialize_experiment as serialize_exp,
 )
+from app.api.paper_routes import retrieval
+from app.api.paper_routes import router as paper_router
+from app.api.simulation_routes import router as simulation_router
+from app.db.database import DATA_ROOT, ROOT, get_db
+from app.db.models import (
+    AssistantInteraction,
+    Experiment,
+    ExperimentAttachment,
+    ExperimentEnvironmentRecord,
+    ExperimentMaterial,
+    ExperimentMethod,
+    ExperimentResult,
+    FailureObservation,
+    IntegratedAnalysisSession,
+    MaterialAnalysisRun,
+    MeasurementReviewEvent,
+    MethodVersion,
+    ProcessStageExperiment,
+    ProcessStep,
+    ProcessStepLog,
+    ProcessVariable,
+    ResearchMaterial,
+    ResearchTopic,
+    ScientificObservation,
+    SimulationRun,
+)
+from app.schemas.core import (
+    AnalysisExplanation,
+    AssistantAsk,
+    Claim,
+    DecisionBrief,
+    DecisionChoiceRequest,
+    DecisionOption,
+    DesignRequest,
+    EvidenceStatus,
+    ExperimentIn,
+    ExperimentMaterialIn,
+    IntegratedAnalysisClaim,
+    IntegratedAnalysisRequest,
+    MeasurementReviewRequest,
+    MethodIn,
+    ProcessChange,
+    ProcessVariableUpdate,
+    ResearchMaterialIn,
+    ResearchTopicIn,
+    SimulationInputReviewRequest,
+    StageExperimentIn,
+    StepLogIn,
+    ToolExecutionRequest,
+)
+from app.services.artifacts import artifact_manifest, read_verified_artifact
+from app.services.benchmark_data import (
+    BenchmarkDataError,
+)
+from app.services.benchmark_data import (
+    catalog as benchmark_catalog,
+)
+from app.services.benchmark_data import (
+    dataset_records as benchmark_records,
+)
+from app.services.benchmark_data import (
+    summarize as summarize_benchmark,
+)
+from app.services.calculator.service import amount, mass_from_concentration
+from app.services.demo import seed_demo
 from app.services.experiment.compare import compare
 from app.services.failure_analysis.service import analyze
-from app.services.demo import seed_demo
-from app.services.calculator.service import amount, mass_from_concentration
-from app.services.simulation.cache import phreeqc_cache_identity
-from app.services.simulation.readiness import assess_simulation_inputs
 from app.services.llm import (
     AISettings,
     LLMUnavailable,
     configured_provider,
     inference_semaphore,
 )
-from app.services.material_analysis.service import (
-    AnalysisInputError,
-    sha256 as sha256_bytes,
-    convert_xrd_result_axis,
-)
-from app.services.artifacts import artifact_manifest, read_verified_artifact
-from app.services.tool_adapters import MaterialAnalysisAdapter, PHREEQCAdapter
 from app.services.material_analysis.phase_match import (
     ReferenceDatabaseUnavailable,
     match_xrd_phases,
 )
-from app.services.benchmark_data import (
-    BenchmarkDataError,
-    catalog as benchmark_catalog,
-    dataset_records as benchmark_records,
-    summarize as summarize_benchmark,
+from app.services.material_analysis.service import (
+    AnalysisInputError,
+    convert_xrd_result_axis,
+)
+from app.services.material_analysis.service import (
+    sha256 as sha256_bytes,
 )
 from app.services.scientific_data import classify_analysis_source, make_observation
+from app.services.simulation.cache import phreeqc_cache_identity
+from app.services.simulation.readiness import assess_simulation_inputs
+from app.services.simulation.status import simulation_runtime_status
+from app.services.tool_adapters import MaterialAnalysisAdapter, PHREEQCAdapter
 from app.services.tool_registry import (
-    ToolRegistry,
-    ToolExecutor,
     ResultValidator,
+    ToolExecutor,
+    ToolRegistry,
     ValidationGate,
     recommend_tools,
 )
-from app.api.paper_routes import router as paper_router, retrieval
-from app.api.simulation_routes import router as simulation_router
-from app.services.simulation.status import simulation_runtime_status
 
 router = APIRouter()
 
@@ -633,12 +645,15 @@ def analysis_tools():
     gwyddion_version = None
     if gwyddion_binary:
         try:
-            gwyddion_version = subprocess.check_output(
-                [gwyddion_binary, "--version"],
-                text=True,
-                stderr=subprocess.STDOUT,
-                timeout=5,
-            ).strip()[:120] or None
+            gwyddion_version = (
+                subprocess.check_output(
+                    [gwyddion_binary, "--version"],
+                    text=True,
+                    stderr=subprocess.STDOUT,
+                    timeout=5,
+                ).strip()[:120]
+                or None
+            )
         except (OSError, subprocess.SubprocessError):
             pass
 
@@ -3552,10 +3567,54 @@ def update_experiment(
     e = exp_query(db).filter_by(id=experiment_id).first()
     if not e:
         raise HTTPException(404, "Experiment not found")
-    db.delete(e)
+
+    # 실행 ID와 연결된 원본 기록은 그대로 둔다. 이 API는 실험 설명 필드만
+    # 수정하며, 공정/측정 배열을 보내도 기존 하위 기록을 지우거나 교체하지 않는다.
+    if payload.code is not None and payload.code != e.code:
+        raise HTTPException(409, "Experiment code is immutable; create a new run")
+    for field in ("topic_id", "method_version_id", "demo"):
+        if field in payload.model_fields_set and getattr(payload, field) != getattr(
+            e, field
+        ):
+            raise HTTPException(
+                409,
+                f"Experiment {field} is immutable because it defines record provenance",
+            )
+
+    protected_records = {
+        "steps": e.steps,
+        "materials": e.materials,
+        "results": e.results,
+        "observations": e.observations,
+        "environment_records": e.environment_records,
+    }
+    for field, records in protected_records.items():
+        if field not in payload.model_fields_set:
+            continue
+        if records:
+            raise HTTPException(
+                409,
+                f"Existing {field} cannot be replaced or cleared through metadata update; record a correction in a new run or process version",
+            )
+        if getattr(payload, field):
+            raise HTTPException(
+                409,
+                f"Add {field} when creating a run; this endpoint only updates metadata",
+            )
+
+    for field in (
+        "name",
+        "target",
+        "date",
+        "duration_minutes",
+        "operator",
+        "notes",
+        "status",
+    ):
+        if field in payload.model_fields_set:
+            setattr(e, field, getattr(payload, field))
     db.commit()
-    payload.code = e.code
-    return serialize_exp(create_exp(db, payload))
+    return serialize_exp(exp_query(db).filter_by(id=e.id).first())
 
 
 @router.delete("/experiments/{experiment_id}")
