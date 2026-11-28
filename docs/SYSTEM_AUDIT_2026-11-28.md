@@ -35,7 +35,7 @@
 | AUDIT-TIME-001 | 애플리케이션과 SQLAlchemy 모델 기본값, workflow fixture가 deprecated `datetime.utcnow()`를 사용해 전체 테스트에서 반복 경고를 냈다. | `app.db.time.utc_now_naive()`를 공통으로 사용한다. 기존 SQLite `DateTime` 열에 맞춰 UTC instant를 만든 뒤 timezone 표시만 제거하여 데이터 저장 형식과 비교 규칙을 유지한다. | 전체 pytest 경고가 직전 실행의 422개에서 6개로 감소했다. 새 회귀 테스트가 반환값의 naive UTC 성질을 검증한다. |
 | AUDIT-BACKUP-001 | 마이그레이션 전 백업 구현이 있지만, 임시 DB 파일을 복원하여 행과 무결성을 확인하는 자동 복구 drill이 없었다. | 시작 시 schema mismatch에서 사용하는 SQLite online backup 경로를 임시 DB 대상으로 실행하는 회귀 테스트를 추가했다. 복사 복구본의 integrity, FK, 저장 행을 검사한다. | `backend/tests/test_backup_restore.py` 통과; 실제 운영 DB와 파일은 사용하지 않음. 업로드 파일과 DB의 동시 복구는 여전히 미검증이다. |
 | AUDIT-DB-001 | 현재 SQLite 데이터베이스의 선언된 참조 무결성과 파일 무결성이 최신 점검 결과로 기록되지 않았다. | 사용자 DB에 쓰지 않는 `mode=ro` 연결로 `PRAGMA integrity_check`와 `PRAGMA foreign_key_check`를 실행했다. | 현재 local DB: `integrity_check=ok`, FK 위반 0건. 애플리케이션 JSON 참조, 중복 업무 키, conversion-failure catalog는 별도 검토가 필요하다. |
-| AUDIT-ARCH-001 | 주제·방법·실험 CRUD 라우트와 측정 분석/도구 API가 3,992줄의 단일 `routes.py`에 함께 있어 변경 책임과 테스트 위치를 찾기 어렵다. | 실험 도메인 28개 route를 `experiment_routes.py`, 측정·분석·관측 12개를 `analysis_routes.py`, 도구 준비·추천·실행 4개를 `tool_routes.py`, Gemma 질의·이력·시뮬레이션 입력 설명 4개를 `assistant_routes.py`로 이동했다. 실험 기록의 텍스트 표현은 `experiment_serialization.py`에 한 번만 두어 통합 분석과 Gemma가 공유한다. API URL/method, file provenance, serializer와 실행 approval/allowlist/cache validation 흐름을 유지한다. | 전체 Backend `285 passed` (6 dependency warnings); OpenAPI 141 paths와 분리된 Gemma 경로 계약 확인; Ruff F401/F821 및 frontend production build 통과. `routes.py` 715줄, `assistant_routes.py` 722줄, `analysis_routes.py` 1,026줄, `tool_routes.py` 612줄이다. integrated analysis/decision/workflow service 경계와 공통 service-contract 정리는 남아 있다. |
+| AUDIT-ARCH-001 | 주제·방법·실험 CRUD 라우트와 측정 분석/도구 API가 3,992줄의 단일 `routes.py`에 함께 있어 변경 책임과 테스트 위치를 찾기 어렵다. | 실험 도메인 28개 route를 `experiment_routes.py`, 측정·분석·관측 12개를 `analysis_routes.py`, 도구 준비·추천·실행 4개를 `tool_routes.py`, Gemma 질의·이력·시뮬레이션 입력 설명 4개를 `assistant_routes.py`로 이동했다. 실험 기록의 텍스트 표현은 `experiment_serialization.py`에 한 번만 두어 통합 분석과 Gemma가 공유한다. API URL/method, file provenance, serializer와 실행 approval/allowlist/cache validation 흐름을 유지한다. | 전체 Backend `285 passed` (6 dependency warnings); OpenAPI 141 paths와 분리된 Gemma 경로 계약 확인; Ruff F401/F821 및 frontend production build 통과. `routes.py` 715줄, `assistant_routes.py` 727줄, `analysis_routes.py` 1,026줄, `tool_routes.py` 612줄이다. integrated analysis/decision/workflow service 경계와 공통 service-contract 정리는 남아 있다. |
 
 ## 이번에 반영한 제품 정리
 
@@ -43,7 +43,7 @@
 - 메뉴에서 캠페인·결정 검토를 별도 목적지로 분리하지 않고 최적화 작업 화면의 상세 영역으로 이동했다.
 - 문헌 benchmark 데이터는 별도 주 메뉴 대신 논문·근거 화면 흐름에 둔다.
 - 대시보드에서 실험 기록 외에 측정 분석과 시뮬레이션으로 바로 이동할 수 있도록 빠른 진입점을 추가했다.
-- 이유: SciNote는 공정 단계와 결과를 직접 연결해 이동을 줄이고 추적성을 높인다. LabArchives는 노트북 대시보드에 요약과 최근 항목을 모은다. 따라서 관련 데이터를 같은 주제 화면에 모으되, 입력/분석 결과의 provenance는 분리해 유지한다.
+- UI 참고 근거: [SciNote 실험 관리 가이드](https://knowledgebase.scinote.net/en/knowledge/how-to-create-and-manage-experiment)는 프로젝트 안의 실험, 날짜·상태·진행 표시, 검색·필터 기능을 설명한다. [SciNote 실험 표 보기 안내](https://www.scinote.net/release-notes/2023-release-notes/)는 작업을 표로 보고 정렬·필터·열 설정을 하는 선택지를 설명한다. [LabArchives 대시보드 가이드](https://help.labarchives.com/hc/en-us/articles/11754098414100-Notebook-Dashboard)는 요약과 최근 수정 기록을 함께 보여준다. 이를 참고해 주제→방법/실행 계층, 날짜·상태, 요약과 최근 기록의 빠른 진입을 사용했다. 이는 제품 기능을 참고한 정보 구조 근거이며, 사용성 향상을 실험으로 입증했다는 뜻은 아니다. 따뜻한 색상은 사용자의 명시적 선호를 반영했다.
 
 ## 검증
 
