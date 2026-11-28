@@ -4,7 +4,6 @@ import hashlib
 import json
 import os
 import uuid
-from datetime import datetime
 from pathlib import Path
 
 import httpx
@@ -20,9 +19,10 @@ from app.db.models import (
     PaperSummary,
     ResearchTopic,
 )
+from app.db.time import utc_now_naive
 from app.services.artifacts import read_verified_artifact
-from app.services.ingestion.pdf import MAX_PDF_SIZE_BYTES, ingest_pdf
 from app.services.ingestion.paper_metadata import extract_paper_metadata, normalize_doi
+from app.services.ingestion.pdf import MAX_PDF_SIZE_BYTES, ingest_pdf
 from app.services.llm import (
     AISettings,
     LLMUnavailable,
@@ -585,7 +585,7 @@ def create_structured_paper_analysis(
         saved.model = settings.ollama_model
         saved.used_evidence_ids = ids
         saved.analysis_status = "COMPLETED"
-        saved.created_at = datetime.utcnow()
+        saved.created_at = utc_now_naive()
     else:
         saved = PaperStructuredAnalysis(
             paper_id=paper.id,

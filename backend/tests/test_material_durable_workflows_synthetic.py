@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import hashlib
 import io
-from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -12,10 +11,17 @@ from PIL import Image
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from app.db.database import Base
-from app.db.models import (Experiment, MaterialAnalysisRun, ResearchTopic,
-                           ScientificObservation, WorkflowNode, WorkflowRun)
 from app import worker
+from app.db.database import Base
+from app.db.models import (
+    Experiment,
+    MaterialAnalysisRun,
+    ResearchTopic,
+    ScientificObservation,
+    WorkflowNode,
+    WorkflowRun,
+)
+from app.db.time import utc_now_naive
 from app.services.artifacts import read_verified_artifact
 
 
@@ -43,10 +49,10 @@ def _isolated(tmp_path, monkeypatch, modality: str, filename: str, content: byte
         analysis_status="pending")
     db.add(run); db.flush()
     flow = WorkflowRun(topic_id=topic.id, experiment_id=experiment.id, goal=f"synthetic {modality} worker validation",
-                       status="QUEUED", graph_json={}, created_at=datetime.utcnow())
+                       status="QUEUED", graph_json={}, created_at=utc_now_naive())
     db.add(flow); db.flush()
     node = WorkflowNode(workflow_id=flow.id, node_key="analyze", tool_id=("afm.plane_level_roughness.v1" if modality == "afm" else "microscopy.otsu_components.v1"),
-        dependency_keys=[], input_json={"analysis_run_id": run.id, "settings": settings}, created_at=datetime.utcnow())
+        dependency_keys=[], input_json={"analysis_run_id": run.id, "settings": settings}, created_at=utc_now_naive())
     db.add(node); db.commit()
     ids = (topic.id, experiment.id, run.id, flow.id, node.id)
     db.close()
@@ -144,6 +150,7 @@ def test_afm_synthetic_durable_worker_matches_independent_plane_fit(tmp_path, mo
 ])
 def test_durable_analysis_api_rejects_missing_or_invalid_calibration(tmp_path, monkeypatch, modality, settings):
     from fastapi.testclient import TestClient
+
     from app.db.database import get_db
     from app.main import app
 

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import math
-from datetime import datetime
 from typing import Literal
 
 import numpy as np
@@ -11,14 +10,35 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
-from app.db.models import (CampaignEvent, CampaignObservation, Experiment, ExperimentCampaign,
-    MaterialAnalysisRun, OptimizationModelRun, OptimizationRecommendationRun, ResearchTopic, ScientificObservation,
-    WorkflowNode, WorkflowRun)
-from app.services.decision_head import FeatureExtractor
+from app.db.models import (
+    CampaignEvent,
+    CampaignObservation,
+    Experiment,
+    ExperimentCampaign,
+    MaterialAnalysisRun,
+    OptimizationModelRun,
+    OptimizationRecommendationRun,
+    ResearchTopic,
+    ScientificObservation,
+    WorkflowNode,
+    WorkflowRun,
+)
+from app.db.time import utc_now_naive
 from app.services.campaign_decision_runtime import run_learned_decision
-from app.services.optimization.gpbo import GaussianProcess, acquisition, branin, dataset_hash
+from app.services.decision_head import FeatureExtractor
+from app.services.optimization.gpbo import (
+    GaussianProcess,
+    acquisition,
+    branin,
+    dataset_hash,
+)
 from app.services.scientific_data import _UNITS
-from app.services.tool_registry import ResultValidator, RuleBasedDecisionPolicy, ToolRegistry, ValidationGate
+from app.services.tool_registry import (
+    ResultValidator,
+    RuleBasedDecisionPolicy,
+    ToolRegistry,
+    ValidationGate,
+)
 
 router = APIRouter(prefix="/campaigns", tags=["phase7-campaigns"])
 ALLOWED_STATES = {"CREATED", "PLANNING", "RUNNING_ANALYSIS", "RUNNING_SIMULATION", "OPTIMIZING",
@@ -95,7 +115,7 @@ def _event(db: Session, campaign_id: int, event_type: str, status: str, key: str
     if existing:
         return existing
     item = CampaignEvent(campaign_id=campaign_id, event_type=event_type, status=status,
-        idempotency_key=key, payload_json=payload, created_at=datetime.utcnow())
+        idempotency_key=key, payload_json=payload, created_at=utc_now_naive())
     db.add(item)
     db.flush()
     return item
@@ -321,13 +341,13 @@ def _fit_and_recommend(db: Session, item: ExperimentCampaign):
             "direction": item.direction, "bounds": bounds.tolist(), "source_type": source_type,
             "source_ids": source_ids, "model_version": model.model_version},
         model_json=model.to_dict(), metrics_json={"sample_count": int(len(y)), "unique_conditions": int(len({tuple(a) for a in x}))},
-        created_at=datetime.utcnow())
+        created_at=utc_now_naive())
     db.add(model_run); db.flush()
     recommendation = OptimizationRecommendationRun(model_run_id=model_run.id, topic_id=item.topic_id,
         acquisition="EI", config_json={"campaign_id": item.id, "bounds": bounds.tolist(),
             "objective_direction": item.direction, "source_type": source_type,
             "approval_status": "PENDING_RESEARCHER_REVIEW"}, candidates_json=[candidate],
-        approval_status="PENDING_RESEARCHER_REVIEW", created_at=datetime.utcnow())
+        approval_status="PENDING_RESEARCHER_REVIEW", created_at=utc_now_naive())
     db.add(recommendation); db.flush()
     item.current_model_run_id = model_run.id
     item.current_recommendation_id = recommendation.id
@@ -336,7 +356,7 @@ def _fit_and_recommend(db: Session, item: ExperimentCampaign):
     item.state = "WAITING_FOR_REVIEW"
     item.review_status = "PENDING_RESEARCHER_REVIEW"
     item.selected_action = "OPTIMIZE"
-    item.updated_at = datetime.utcnow()
+    item.updated_at = utc_now_naive()
     return candidate, model_run, recommendation, data_hash
 
 
@@ -362,10 +382,10 @@ def _run_campaign_quality(db: Session, item: ExperimentCampaign, key: str):
         if not experiment.demo:
             workflow = WorkflowRun(topic_id=item.topic_id, experiment_id=experiment.id, goal=item.goal,
                 status="QUEUED", graph_json={"nodes": [{"key": "validate_record", "tool_id": tool.tool_id,
-                    "depends_on": [], "inputs": {}}]}, created_at=datetime.utcnow())
+                    "depends_on": [], "inputs": {}}]}, created_at=utc_now_naive())
             db.add(workflow); db.flush()
             node = WorkflowNode(workflow_id=workflow.id, node_key="validate_record", tool_id=tool.tool_id,
-                dependency_keys=[], input_json={}, created_at=datetime.utcnow(), max_attempts=2)
+                dependency_keys=[], input_json={}, created_at=utc_now_naive(), max_attempts=2)
             db.add(node); db.flush()
             item.current_workflow_id = workflow.id
             item.state = "RUNNING_ANALYSIS"
@@ -442,10 +462,10 @@ def _queue_campaign_analysis(db: Session, item: ExperimentCampaign, tool_id: str
         return False
     flow = WorkflowRun(topic_id=item.topic_id, experiment_id=item.experiment_id, goal=item.goal,
         status="QUEUED", graph_json={"nodes": [{"key": "campaign_analysis", "tool_id": tool_id,
-            "depends_on": [], "inputs": {"analysis_run_id": run.id}}]}, created_at=datetime.utcnow())
+            "depends_on": [], "inputs": {"analysis_run_id": run.id}}]}, created_at=utc_now_naive())
     db.add(flow); db.flush()
     node = WorkflowNode(workflow_id=flow.id, node_key="campaign_analysis", tool_id=tool_id,
-        dependency_keys=[], input_json={"analysis_run_id": run.id}, created_at=datetime.utcnow(), max_attempts=2)
+        dependency_keys=[], input_json={"analysis_run_id": run.id}, created_at=utc_now_naive(), max_attempts=2)
     db.add(node); db.flush()
     item.current_workflow_id = flow.id; item.state = "RUNNING_ANALYSIS"; item.selected_action = "ANALYZE"
     item.decision_json = {**(item.decision_json or {}), "action": "ANALYZE", "tool_id": tool_id,
@@ -482,7 +502,7 @@ def advance_campaign_from_worker(db: Session, workflow_id: int) -> bool:
             "reason": flow.error_text or "Campaign Worker stopped; inspect the recorded workflow result."}
         _event(db, item.id, "WORKER_STOPPED", item.state, event_key,
             {"workflow_id": workflow_id, "workflow_status": flow.status, "error": flow.error_text})
-        item.updated_at = datetime.utcnow(); db.commit()
+        item.updated_at = utc_now_naive(); db.commit()
         return True
     if flow.status != "COMPLETED":
         return False
@@ -499,7 +519,7 @@ def advance_campaign_from_worker(db: Session, workflow_id: int) -> bool:
             "workflow_status": flow.status, "final_safe_action": "ABSTAIN"}
         _event(db, item.id, "TOOL_RESULT_REJECTED", "FAILED", event_key,
             {"workflow_id": workflow_id, "validation": validation})
-        item.updated_at = datetime.utcnow(); db.commit()
+        item.updated_at = utc_now_naive(); db.commit()
         return True
     existing_decision = item.decision_json or {}
     completed_ids = list(existing_decision.get("completed_tool_ids", []))
@@ -515,7 +535,7 @@ def advance_campaign_from_worker(db: Session, workflow_id: int) -> bool:
             "reason": "Record validation found missing or incomplete process entries; correct or review them before optimization."}
         _event(db, item.id, "TOOL_REQUIRES_REVIEW", item.state, event_key,
             {"workflow_id": workflow_id, "result": result, "validation": validation})
-        item.updated_at = datetime.utcnow(); db.commit()
+        item.updated_at = utc_now_naive(); db.commit()
         return True
     item.state = "OPTIMIZING"
     pending = db.query(CampaignObservation).filter_by(campaign_id=item.id, review_status="PENDING").count()
@@ -536,7 +556,7 @@ def advance_campaign_from_worker(db: Session, workflow_id: int) -> bool:
                 "final_safe_action": "REQUEST_INFORMATION", "reason": str(exc.detail),
                 "missing_inputs": [str(exc.detail)]}
             _event(db, item.id, "OPTIMIZATION_BLOCKED", item.state, event_key, {"detail": exc.detail})
-            item.updated_at = datetime.utcnow(); db.commit()
+            item.updated_at = utc_now_naive(); db.commit()
             return True
         item.current_model_run_id = model_run.id; item.current_recommendation_id = recommendation.id
         item.candidate_json = candidate
@@ -549,7 +569,7 @@ def advance_campaign_from_worker(db: Session, workflow_id: int) -> bool:
     elif decision["action"] != "ANALYZE":
         item.state = "WAITING_FOR_REVIEW" if decision["action"] in {"REQUEST_REVIEW", "REQUEST_INFORMATION"} else "FAILED"
         _event(db, item.id, "DECISION_STOPPED", item.state, event_key, decision)
-    item.updated_at = datetime.utcnow(); db.commit()
+    item.updated_at = utc_now_naive(); db.commit()
     return True
 
 
@@ -581,7 +601,7 @@ def create_campaign(payload: CampaignCreate, db: Session = Depends(get_db)):
         method_version_id=payload.method_version_id, mode=payload.mode.upper(), goal=payload.goal.strip(),
         target_property=payload.target_property.strip(), direction=payload.direction,
         variables_json=[x.model_dump() for x in payload.variables], fixed_conditions_json=payload.fixed_conditions,
-        max_iterations=payload.max_iterations, state="CREATED", created_at=datetime.utcnow(), updated_at=datetime.utcnow())
+        max_iterations=payload.max_iterations, state="CREATED", created_at=utc_now_naive(), updated_at=utc_now_naive())
     item.decision_json = {"decision_mode": decision_mode}
     db.add(item); db.flush()
     _event(db, item.id, "CAMPAIGN_CREATED", "CREATED", payload.idempotency_key,
@@ -593,7 +613,7 @@ def create_campaign(payload: CampaignCreate, db: Session = Depends(get_db)):
             row = CampaignObservation(campaign_id=item.id, conditions_json=values, target_value=float(branin(np.asarray([values]))[0]),
                 target_unit="objective", source_type="SANDBOX_SYNTHETIC", review_status="ACCEPTED",
                 idempotency_key=f"initial-synthetic-{index+1}", reviewer="benchmark-fixture", review_reason="Deterministic Branin sandbox fixture only.",
-                created_at=datetime.utcnow(), reviewed_at=datetime.utcnow())
+                created_at=utc_now_naive(), reviewed_at=utc_now_naive())
             db.add(row)
         _event(db, item.id, "SANDBOX_FIXTURE_CREATED", "SYNTHETIC_ONLY", f"{payload.idempotency_key}:seed",
             {"benchmark": "Branin", "count": len(design), "source_type": "SANDBOX_SYNTHETIC", "not_lab_measurements": True})
@@ -709,7 +729,7 @@ def advance_campaign(campaign_id: int, topic_id: int, payload: IdempotentAction,
         _event(db, item.id, "CANDIDATE_PROPOSED", item.state, payload.idempotency_key,
             {"candidate": candidate, "model_run_id": model_run.id, "recommendation_id": recommendation.id,
                 "dataset_hash": d_hash, "source_type": candidate["source_type"], "approval_required": True})
-    item.updated_at = datetime.utcnow()
+    item.updated_at = utc_now_naive()
     db.commit(); db.refresh(item)
     return _payload(db, item)
 
@@ -733,7 +753,7 @@ def review_candidate(campaign_id: int, topic_id: int, payload: ReviewIn, db: Ses
         item.review_status = "REVISION_REQUESTED"; item.state = "OPTIMIZING"
     _event(db, item.id, "CANDIDATE_REVIEWED", payload.decision, payload.idempotency_key,
         {"reviewer": payload.reviewer, "reason": payload.reason, "candidate": item.candidate_json})
-    item.updated_at = datetime.utcnow(); db.commit(); db.refresh(item)
+    item.updated_at = utc_now_naive(); db.commit(); db.refresh(item)
     return _payload(db, item)
 
 
@@ -753,12 +773,12 @@ def submit_campaign_observation(campaign_id: int, topic_id: int, payload: Observ
         raise HTTPException(422, detail={"code": "RESULT_CONDITIONS_MISMATCH", "message": "Submitted result conditions must match the researcher-approved candidate."})
     observation = CampaignObservation(campaign_id=item.id, conditions_json=payload.conditions,
         target_value=payload.target_value, target_unit=payload.target_unit, source_type="SANDBOX_SYNTHETIC",
-        review_status="PENDING", idempotency_key=payload.idempotency_key, created_at=datetime.utcnow())
+        review_status="PENDING", idempotency_key=payload.idempotency_key, created_at=utc_now_naive())
     db.add(observation); db.flush()
     item.state = "WAITING_FOR_REVIEW"; item.review_status = "OBSERVATION_REVIEW_PENDING"
     _event(db, item.id, "OBSERVATION_SUBMITTED", "PENDING", f"{payload.idempotency_key}:event",
         {"observation_id": observation.id, "source_type": "SANDBOX_SYNTHETIC", "not_lab_measurement": True})
-    item.updated_at = datetime.utcnow(); db.commit(); db.refresh(item)
+    item.updated_at = utc_now_naive(); db.commit(); db.refresh(item)
     return {"campaign": _payload(db, item), "observation": _observable(observation)}
 
 
@@ -773,13 +793,13 @@ def review_observation(campaign_id: int, observation_id: int, topic_id: int, pay
     if observation.review_status != "PENDING":
         raise HTTPException(409, "Observation has already been reviewed.")
     observation.review_status = payload.review_status; observation.reviewer = payload.reviewer
-    observation.review_reason = payload.reason; observation.reviewed_at = datetime.utcnow()
+    observation.review_reason = payload.reason; observation.reviewed_at = utc_now_naive()
     item.state = "OPTIMIZING" if payload.review_status == "ACCEPTED" else "WAITING_FOR_RESULT"
     item.review_status = payload.review_status
     _event(db, item.id, "OBSERVATION_REVIEWED", payload.review_status, payload.idempotency_key,
         {"observation_id": observation.id, "reviewer": payload.reviewer, "reason": payload.reason,
             "source_type": observation.source_type})
-    item.updated_at = datetime.utcnow(); db.commit(); db.refresh(item)
+    item.updated_at = utc_now_naive(); db.commit(); db.refresh(item)
     return _payload(db, item)
 
 
@@ -838,7 +858,7 @@ def link_research_observation(campaign_id: int, topic_id: int, payload: LinkObse
         {"observation_id": observation.id, "experiment_id": result_experiment.id, "parameter_id": observation.parameter_id,
             "value": observation.normalized_value, "unit": observation.normalized_unit,
             "source_type": observation.source_type, "review_status": observation.review_status})
-    item.state = "OPTIMIZING"; item.review_status = "RESULT_LINKED"; item.updated_at = datetime.utcnow()
+    item.state = "OPTIMIZING"; item.review_status = "RESULT_LINKED"; item.updated_at = utc_now_naive()
     db.commit(); db.refresh(item)
     return _payload(db, item)
 
@@ -852,7 +872,7 @@ def pause_campaign(campaign_id: int, topic_id: int, payload: IdempotentAction, d
         raise HTTPException(409, f"Campaign cannot pause from {item.state}.")
     prior_state = item.state
     item.state = "PAUSED"; _event(db, item.id, "PAUSED", item.state, payload.idempotency_key, {"previous_state": prior_state})
-    item.updated_at = datetime.utcnow(); db.commit(); db.refresh(item); return _payload(db, item)
+    item.updated_at = utc_now_naive(); db.commit(); db.refresh(item); return _payload(db, item)
 
 
 @router.post("/{campaign_id}/resume")
@@ -870,7 +890,7 @@ def resume_campaign(campaign_id: int, topic_id: int, payload: IdempotentAction, 
         "WAITING_FOR_REVIEW" if item.review_status == "PENDING_RESEARCHER_REVIEW" else
         "WAITING_FOR_RESULT" if item.review_status == "APPROVED" else "OPTIMIZING" if item.candidate_json else "CREATED")
     _event(db, item.id, "RESUMED", item.state, payload.idempotency_key, {"previous_state": item.state})
-    item.updated_at = datetime.utcnow(); db.commit(); db.refresh(item); return _payload(db, item)
+    item.updated_at = utc_now_naive(); db.commit(); db.refresh(item); return _payload(db, item)
 
 
 @router.post("/{campaign_id}/cancel")
@@ -885,10 +905,10 @@ def cancel_campaign(campaign_id: int, topic_id: int, payload: IdempotentAction, 
             workflow.cancel_requested = True
             for node in db.query(WorkflowNode).filter_by(workflow_id=workflow.id).all():
                 if node.status in {"QUEUED", "WAITING_FOR_CACHE"}:
-                    node.status = "CANCELLED"; node.error_code = "CAMPAIGN_CANCELLED"; node.finished_at = datetime.utcnow()
+                    node.status = "CANCELLED"; node.error_code = "CAMPAIGN_CANCELLED"; node.finished_at = utc_now_naive()
                 elif node.status == "RUNNING":
                     node.cancel_requested = True
             if not db.query(WorkflowNode).filter_by(workflow_id=workflow.id, status="RUNNING").count():
-                workflow.status = "CANCELLED"; workflow.finished_at = datetime.utcnow()
+                workflow.status = "CANCELLED"; workflow.finished_at = utc_now_naive()
     item.state = "CANCELLED"; _event(db, item.id, "CANCELLED", item.state, payload.idempotency_key, {})
-    item.updated_at = datetime.utcnow(); db.commit(); db.refresh(item); return _payload(db, item)
+    item.updated_at = utc_now_naive(); db.commit(); db.refresh(item); return _payload(db, item)

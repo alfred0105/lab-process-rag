@@ -1,7 +1,24 @@
-from datetime import date as DateType, datetime
-from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, Integer, JSON, String, Text, UniqueConstraint
+from datetime import date as DateType
+from datetime import datetime
+
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    CheckConstraint,
+    Date,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+
 from .database import Base
+from .time import utc_now_naive
+
 
 class Paper(Base):
     __tablename__ = "papers"
@@ -17,7 +34,7 @@ class Paper(Base):
     original_size_bytes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     filename: Mapped[str] = mapped_column(String(500))
     topic_id: Mapped[int | None] = mapped_column(ForeignKey("research_topics.id", ondelete="SET NULL"), nullable=True, index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
     chunks: Mapped[list["EvidenceChunk"]] = relationship(back_populates="paper", cascade="all, delete-orphan")
 
 class EvidenceChunk(Base):
@@ -38,7 +55,7 @@ class PaperSummary(Base):
     topics: Mapped[list] = mapped_column(JSON, default=list)
     source_chunk_ids: Mapped[list] = mapped_column(JSON, default=list)
     method: Mapped[str] = mapped_column(String(40), default="extractive")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
     paper: Mapped[Paper] = relationship()
 
 class PaperStructuredAnalysis(Base):
@@ -51,7 +68,7 @@ class PaperStructuredAnalysis(Base):
     model: Mapped[str] = mapped_column(String(200))
     used_evidence_ids: Mapped[list] = mapped_column(JSON, default=list)
     analysis_status: Mapped[str] = mapped_column(String(30), default="COMPLETED")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
     paper: Mapped[Paper] = relationship()
 
 class Experiment(Base):
@@ -85,7 +102,7 @@ class ResearchTopic(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(200), unique=True, index=True)
     description: Mapped[str] = mapped_column(Text, default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
 
 class ResearchMaterial(Base):
     __tablename__ = "research_materials"
@@ -97,7 +114,7 @@ class ResearchMaterial(Base):
     supplier: Mapped[str] = mapped_column(String(200), default="")
     catalog_number: Mapped[str] = mapped_column(String(200), default="")
     notes: Mapped[str] = mapped_column(Text, default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
     topic: Mapped[ResearchTopic] = relationship()
 
 class ExperimentMethod(Base):
@@ -107,7 +124,7 @@ class ExperimentMethod(Base):
     name: Mapped[str] = mapped_column(String(200))
     description: Mapped[str] = mapped_column(Text, default="")
     category: Mapped[str] = mapped_column(String(100), default="custom")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
     topic: Mapped[ResearchTopic] = relationship()
     versions: Mapped[list["MethodVersion"]] = relationship(back_populates="method", cascade="all, delete-orphan", order_by="MethodVersion.version_number")
 
@@ -121,7 +138,7 @@ class MethodVersion(Base):
     process_map: Mapped[list] = mapped_column(JSON, default=list)
     condition_definitions: Mapped[list] = mapped_column(JSON, default=list)
     material_definitions: Mapped[list] = mapped_column(JSON, default=list)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
     method: Mapped[ExperimentMethod] = relationship(back_populates="versions")
 
 class ProcessStep(Base):
@@ -146,7 +163,7 @@ class ProcessStageExperiment(Base):
     experiment_id: Mapped[int] = mapped_column(ForeignKey("experiments.id", ondelete="CASCADE"), index=True)
     process_step_id: Mapped[int] = mapped_column(ForeignKey("process_steps.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(200))
-    performed_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    performed_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive, index=True)
     status: Mapped[str] = mapped_column(String(30), default="recorded")
     conditions: Mapped[list] = mapped_column(JSON, default=list)
     results: Mapped[list] = mapped_column(JSON, default=list)
@@ -208,7 +225,7 @@ class ExperimentEnvironmentRecord(Base):
     relative_humidity_percent: Mapped[float | None] = mapped_column(Float, nullable=True)
     pressure_kpa: Mapped[float | None] = mapped_column(Float, nullable=True)
     notes: Mapped[str] = mapped_column(Text, default="")
-    measured_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    measured_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
     experiment: Mapped[Experiment] = relationship(back_populates="environment_records")
     step: Mapped[ProcessStep] = relationship(back_populates="environment_records")
 
@@ -222,7 +239,7 @@ class ProcessStepLog(Base):
     value: Mapped[str] = mapped_column(Text, default="")
     unit: Mapped[str | None] = mapped_column(String(80), nullable=True)
     notes: Mapped[str] = mapped_column(Text, default="")
-    occurred_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive, index=True)
     experiment: Mapped[Experiment] = relationship(back_populates="step_logs")
     step: Mapped[ProcessStep] = relationship(back_populates="logs")
 
@@ -235,7 +252,7 @@ class ExperimentAttachment(Base):
     content_type: Mapped[str] = mapped_column(String(100))
     stored_path: Mapped[str] = mapped_column(String(1000))
     caption: Mapped[str] = mapped_column(Text, default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive, index=True)
     experiment: Mapped[Experiment] = relationship(back_populates="attachments")
     step: Mapped[ProcessStep] = relationship(back_populates="attachments")
 
@@ -250,7 +267,7 @@ class AssistantInteraction(Base):
     context_label: Mapped[str] = mapped_column(String(300), default="")
     model: Mapped[str] = mapped_column(String(200), default="")
     response_json: Mapped[dict] = mapped_column(JSON)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive, index=True)
 
 class MaterialAnalysisRun(Base):
     __tablename__ = "material_analysis_runs"
@@ -267,7 +284,7 @@ class MaterialAnalysisRun(Base):
     analysis_status: Mapped[str] = mapped_column(String(30), default="completed")
     result_key: Mapped[str | None] = mapped_column(String(200), nullable=True)
     process_step_id: Mapped[int | None] = mapped_column(ForeignKey("process_steps.id", ondelete="SET NULL"), nullable=True, index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
     review_events: Mapped[list["MeasurementReviewEvent"]] = relationship(back_populates="analysis_run", cascade="all, delete-orphan", order_by="MeasurementReviewEvent.id")
 
 class IntegratedAnalysisSession(Base):
@@ -281,7 +298,7 @@ class IntegratedAnalysisSession(Base):
     analysis_run_ids: Mapped[list] = mapped_column(JSON)
     simulation_run_ids: Mapped[list] = mapped_column(JSON, default=list)
     result_json: Mapped[dict] = mapped_column(JSON)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive, index=True)
 
 class SimulationRun(Base):
     """Immutable-input record for a numerical simulation, separate from lab measurements."""
@@ -306,7 +323,7 @@ class SimulationRun(Base):
     result_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     log_text: Mapped[str] = mapped_column(Text, default="")
     error_text: Mapped[str] = mapped_column(Text, default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive, index=True)
     started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
@@ -322,7 +339,7 @@ class WorkflowRun(Base):
     result_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     error_text: Mapped[str] = mapped_column(Text, default="")
     cancel_requested: Mapped[bool] = mapped_column(Boolean, default=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive, index=True)
     started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
@@ -351,7 +368,7 @@ class WorkflowNode(Base):
     max_attempts: Mapped[int] = mapped_column(Integer, default=2)
     error_code: Mapped[str] = mapped_column(String(100), default="")
     error_text: Mapped[str] = mapped_column(Text, default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive, index=True)
     started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
@@ -377,7 +394,7 @@ class ScientificObservation(Base):
     analysis_run_id: Mapped[int | None] = mapped_column(ForeignKey("material_analysis_runs.id", ondelete="SET NULL"), nullable=True, index=True)
     review_status: Mapped[str] = mapped_column(String(30), default="PENDING", index=True)
     normalization_error: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive, index=True)
     review_events: Mapped[list["MeasurementReviewEvent"]] = relationship(back_populates="observation", cascade="all, delete-orphan", order_by="MeasurementReviewEvent.id")
 
 class ScientificDataAuditEvent(Base):
@@ -391,7 +408,7 @@ class ScientificDataAuditEvent(Base):
     old_value: Mapped[dict] = mapped_column(JSON)
     new_value: Mapped[dict] = mapped_column(JSON)
     reason: Mapped[str] = mapped_column(Text)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive, index=True)
 
 class MeasurementReviewEvent(Base):
     """Immutable review history; current status is the latest event for a run."""
@@ -408,7 +425,7 @@ class MeasurementReviewEvent(Base):
     tool_version: Mapped[str] = mapped_column(String(100), default="unknown")
     original_file_hash: Mapped[str] = mapped_column(String(64))
     settings_json: Mapped[dict] = mapped_column(JSON, default=dict)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive, index=True)
     analysis_run: Mapped[MaterialAnalysisRun] = relationship(back_populates="review_events")
     observation: Mapped[ScientificObservation] = relationship(back_populates="review_events")
 
@@ -424,7 +441,7 @@ class OptimizationModelRun(Base):
     config_json: Mapped[dict] = mapped_column(JSON, default=dict)
     model_json: Mapped[dict] = mapped_column(JSON, default=dict)
     metrics_json: Mapped[dict] = mapped_column(JSON, default=dict)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive, index=True)
 
 class OptimizationRecommendationRun(Base):
     """Immutable candidate recommendation record linked to a trained model."""
@@ -436,7 +453,7 @@ class OptimizationRecommendationRun(Base):
     config_json: Mapped[dict] = mapped_column(JSON, default=dict)
     candidates_json: Mapped[list] = mapped_column(JSON, default=list)
     approval_status: Mapped[str] = mapped_column(String(30), default="PENDING_RESEARCHER_REVIEW")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive, index=True)
 
 class ExperimentCampaign(Base):
     """Persistent, approval-gated optimization campaign controller state."""
@@ -461,8 +478,8 @@ class ExperimentCampaign(Base):
     current_recommendation_id: Mapped[int | None] = mapped_column(ForeignKey("optimization_recommendation_runs.id", ondelete="SET NULL"), nullable=True)
     candidate_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     review_status: Mapped[str] = mapped_column(String(40), default="NOT_REQUESTED")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive, onupdate=utc_now_naive, index=True)
 
 class CampaignEvent(Base):
     """Append-only campaign event history with idempotent event keys."""
@@ -474,7 +491,7 @@ class CampaignEvent(Base):
     status: Mapped[str] = mapped_column(String(40))
     idempotency_key: Mapped[str] = mapped_column(String(160))
     payload_json: Mapped[dict] = mapped_column(JSON, default=dict)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive, index=True)
 
 class CampaignObservation(Base):
     """Campaign-local feedback; synthetic values never enter ScientificObservation."""
@@ -490,7 +507,7 @@ class CampaignObservation(Base):
     idempotency_key: Mapped[str] = mapped_column(String(160))
     reviewer: Mapped[str | None] = mapped_column(String(200), nullable=True)
     review_reason: Mapped[str] = mapped_column(Text, default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive, index=True)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 class DecisionCase(Base):
@@ -512,7 +529,7 @@ class DecisionCase(Base):
     review_status: Mapped[str] = mapped_column(String(30), default="PENDING", index=True)
     provenance_json: Mapped[dict] = mapped_column(JSON, default=dict)
     dataset_version: Mapped[str] = mapped_column(String(40), default="decision-dataset-v1")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive, index=True)
 
 class DecisionModelRun(Base):
     """Serializable learned decision head and evaluation record."""
@@ -528,7 +545,7 @@ class DecisionModelRun(Base):
     model_json: Mapped[dict] = mapped_column(JSON, default=dict)
     metrics_json: Mapped[dict] = mapped_column(JSON, default=dict)
     provenance_json: Mapped[dict] = mapped_column(JSON, default=dict)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive, index=True)
 
 class DecisionSnapshot(Base):
     """Immutable state/features exactly as presented for one decision."""
@@ -564,7 +581,7 @@ class DecisionSnapshot(Base):
     source_optimization_model_ids_json: Mapped[list] = mapped_column(JSON, default=list)
     provenance_json: Mapped[dict] = mapped_column(JSON, default=dict)
     snapshot_hash: Mapped[str] = mapped_column(String(64), index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive, index=True)
 
 class DecisionFeedback(Base):
     """Append-only researcher response to one model recommendation."""
@@ -588,7 +605,7 @@ class DecisionFeedback(Base):
     ood_status: Mapped[str] = mapped_column(String(30), default="UNKNOWN")
     dataset_version: Mapped[str | None] = mapped_column(String(80), nullable=True)
     supersedes_feedback_id: Mapped[int | None] = mapped_column(ForeignKey("decision_feedback.id", ondelete="SET NULL"), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive, index=True)
 
 class DecisionDatasetVersion(Base):
     """Immutable, provenance-carrying training/evaluation dataset snapshot."""
@@ -607,7 +624,7 @@ class DecisionDatasetVersion(Base):
     missingness_json: Mapped[dict] = mapped_column(JSON, default=dict)
     source_summary_json: Mapped[dict] = mapped_column(JSON, default=dict)
     manifest_json: Mapped[dict] = mapped_column(JSON)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive, index=True)
 
 class DecisionModelComparison(Base):
     """Evaluation report comparing two frozen models on the same held-out cases."""
@@ -620,7 +637,7 @@ class DecisionModelComparison(Base):
     evaluation_hash: Mapped[str] = mapped_column(String(64), index=True)
     comparison_status: Mapped[str] = mapped_column(String(30), index=True)
     report_json: Mapped[dict] = mapped_column(JSON)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive, index=True)
 
 class DecisionActiveShadowModel(Base):
     """One explicitly selected shadow model per topic and data mode."""
@@ -630,7 +647,7 @@ class DecisionActiveShadowModel(Base):
     topic_id: Mapped[int] = mapped_column(ForeignKey("research_topics.id", ondelete="CASCADE"), index=True)
     mode: Mapped[str] = mapped_column(String(20), index=True)
     model_run_id: Mapped[int] = mapped_column(ForeignKey("decision_model_runs.id", ondelete="RESTRICT"), index=True)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive, index=True)
 
 class DecisionModelActivationEvent(Base):
     """Append-only shadow activation and rollback audit trail."""
@@ -645,4 +662,4 @@ class DecisionModelActivationEvent(Base):
     reviewer_identity_status: Mapped[str] = mapped_column(String(40), default="SELF_REPORTED_NOT_AUTHENTICATED")
     action: Mapped[str] = mapped_column(String(20))
     reason: Mapped[str] = mapped_column(Text, default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive, index=True)

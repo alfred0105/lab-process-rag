@@ -1,18 +1,25 @@
-from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
-
-import pytest
 import os
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
 from pydantic import ValidationError
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from app.db.database import Base
-from app.db.models import Experiment, ProcessStep, ProcessVariable, ResearchTopic, WorkflowNode, WorkflowRun
-from app.schemas.core import WorkflowCreateRequest
 from app import worker
+from app.db.database import Base
+from app.db.models import (
+    Experiment,
+    ProcessStep,
+    ProcessVariable,
+    ResearchTopic,
+    WorkflowNode,
+    WorkflowRun,
+)
+from app.db.time import utc_now_naive
+from app.schemas.core import WorkflowCreateRequest
 
 
 def _db(tmp_path, monkeypatch):
@@ -37,8 +44,8 @@ def test_workflow_request_rejects_cycles_and_untyped_handoffs():
 
 def test_two_workers_cannot_claim_same_workflow_node(tmp_path,monkeypatch):
     engine,sessions,db,topic,experiment=_db(tmp_path,monkeypatch)
-    flow=WorkflowRun(topic_id=topic.id,experiment_id=experiment.id,goal="claim contention",status="QUEUED",graph_json={},created_at=datetime.utcnow())
-    db.add(flow);db.flush();db.add(WorkflowNode(workflow_id=flow.id,node_key="quality",tool_id="experiment.data_quality.v1",dependency_keys=[],input_json={},created_at=datetime.utcnow()))
+    flow=WorkflowRun(topic_id=topic.id,experiment_id=experiment.id,goal="claim contention",status="QUEUED",graph_json={},created_at=utc_now_naive())
+    db.add(flow);db.flush();db.add(WorkflowNode(workflow_id=flow.id,node_key="quality",tool_id="experiment.data_quality.v1",dependency_keys=[],input_json={},created_at=utc_now_naive()))
     db.commit();db.close()
     with ThreadPoolExecutor(max_workers=2) as pool:
         claims=list(pool.map(lambda name:worker._workflow_claim(name),("worker-a","worker-b")))
@@ -50,8 +57,8 @@ def test_two_workers_cannot_claim_same_workflow_node(tmp_path,monkeypatch):
 
 def test_separate_worker_processes_share_one_atomic_durable_queue(tmp_path,monkeypatch):
     engine,sessions,db,topic,experiment=_db(tmp_path,monkeypatch)
-    flow=WorkflowRun(topic_id=topic.id,experiment_id=experiment.id,goal="multi process claim",status="QUEUED",graph_json={},created_at=datetime.utcnow())
-    db.add(flow);db.flush();db.add(WorkflowNode(workflow_id=flow.id,node_key="quality",tool_id="experiment.data_quality.v1",dependency_keys=[],input_json={},created_at=datetime.utcnow()))
+    flow=WorkflowRun(topic_id=topic.id,experiment_id=experiment.id,goal="multi process claim",status="QUEUED",graph_json={},created_at=utc_now_naive())
+    db.add(flow);db.flush();db.add(WorkflowNode(workflow_id=flow.id,node_key="quality",tool_id="experiment.data_quality.v1",dependency_keys=[],input_json={},created_at=utc_now_naive()))
     db.commit();db.close();engine.dispose()
     db_path=tmp_path/"worker.db";env={**os.environ,"LAB_PROCESS_DB_PATH":str(db_path)}
     backend_dir=os.path.dirname(os.path.dirname(__file__))
@@ -67,11 +74,11 @@ def test_separate_worker_processes_share_one_atomic_durable_queue(tmp_path,monke
 
 def test_durable_worker_executes_dag_and_persists_terminal_state(tmp_path,monkeypatch):
     engine,sessions,db,topic,experiment=_db(tmp_path,monkeypatch)
-    flow=WorkflowRun(topic_id=topic.id,experiment_id=experiment.id,goal="quality check",status="QUEUED",graph_json={},created_at=datetime.utcnow())
+    flow=WorkflowRun(topic_id=topic.id,experiment_id=experiment.id,goal="quality check",status="QUEUED",graph_json={},created_at=utc_now_naive())
     db.add(flow);db.flush()
     db.add_all([
-        WorkflowNode(workflow_id=flow.id,node_key="quality",tool_id="experiment.data_quality.v1",dependency_keys=[],input_json={},created_at=datetime.utcnow()),
-        WorkflowNode(workflow_id=flow.id,node_key="child",tool_id="experiment.data_quality.v1",dependency_keys=["quality"],input_json={},created_at=datetime.utcnow())])
+        WorkflowNode(workflow_id=flow.id,node_key="quality",tool_id="experiment.data_quality.v1",dependency_keys=[],input_json={},created_at=utc_now_naive()),
+        WorkflowNode(workflow_id=flow.id,node_key="child",tool_id="experiment.data_quality.v1",dependency_keys=["quality"],input_json={},created_at=utc_now_naive())])
     db.commit();db.close()
     assert worker.run_once("test-worker") is True
     assert worker.run_once("test-worker") is True
@@ -85,11 +92,11 @@ def test_durable_worker_executes_dag_and_persists_terminal_state(tmp_path,monkey
 
 def test_failed_dependency_blocks_child_without_claiming_it(tmp_path,monkeypatch):
     engine,sessions,db,topic,experiment=_db(tmp_path,monkeypatch)
-    flow=WorkflowRun(topic_id=topic.id,experiment_id=experiment.id,goal="failure propagation",status="QUEUED",graph_json={},created_at=datetime.utcnow())
+    flow=WorkflowRun(topic_id=topic.id,experiment_id=experiment.id,goal="failure propagation",status="QUEUED",graph_json={},created_at=utc_now_naive())
     db.add(flow);db.flush()
     db.add_all([
-        WorkflowNode(workflow_id=flow.id,node_key="broken",tool_id="experiment.data_quality.v1",dependency_keys=[],input_json={},status="FAILED",created_at=datetime.utcnow()),
-        WorkflowNode(workflow_id=flow.id,node_key="downstream",tool_id="experiment.data_quality.v1",dependency_keys=["broken"],input_json={},created_at=datetime.utcnow())])
+        WorkflowNode(workflow_id=flow.id,node_key="broken",tool_id="experiment.data_quality.v1",dependency_keys=[],input_json={},status="FAILED",created_at=utc_now_naive()),
+        WorkflowNode(workflow_id=flow.id,node_key="downstream",tool_id="experiment.data_quality.v1",dependency_keys=["broken"],input_json={},created_at=utc_now_naive())])
     db.commit();db.close()
     assert worker._workflow_claim("test-worker") is None
     db=sessions();node=db.query(WorkflowNode).filter_by(node_key="downstream").one()
@@ -99,15 +106,15 @@ def test_failed_dependency_blocks_child_without_claiming_it(tmp_path,monkeypatch
 
 def test_typed_handoff_requires_finite_value_and_source_validation(tmp_path,monkeypatch):
     engine,sessions,db,topic,experiment=_db(tmp_path,monkeypatch)
-    flow=WorkflowRun(topic_id=topic.id,experiment_id=experiment.id,goal="typed handoff guard",status="QUEUED",graph_json={},created_at=datetime.utcnow())
+    flow=WorkflowRun(topic_id=topic.id,experiment_id=experiment.id,goal="typed handoff guard",status="QUEUED",graph_json={},created_at=utc_now_naive())
     db.add(flow);db.flush()
     typed={"value":float("nan"),"unit":"degC","meaning":"temperature","source_type":"SIMULATION",
         "source_id":"simulation-run:1:temperature","validation_status":"NUMERICALLY_VALID","review_status":"COMPUTED"}
     db.add_all([
         WorkflowNode(workflow_id=flow.id,node_key="source",tool_id="experiment.data_quality.v1",dependency_keys=[],
-            input_json={},output_json={"typed_outputs":{"temperature":typed}},status="COMPLETED",created_at=datetime.utcnow()),
+            input_json={},output_json={"typed_outputs":{"temperature":typed}},status="COMPLETED",created_at=utc_now_naive()),
         WorkflowNode(workflow_id=flow.id,node_key="consumer",tool_id="experiment.data_quality.v1",dependency_keys=["source"],
-            input_json={"temperature":{"$ref":{"node":"source","path":"temperature","unit":"degC","meaning":"temperature"}}},created_at=datetime.utcnow())])
+            input_json={"temperature":{"$ref":{"node":"source","path":"temperature","unit":"degC","meaning":"temperature"}}},created_at=utc_now_naive())])
     db.commit();db.close()
     assert worker.run_once("typed-handoff-worker")
     db=sessions();consumer=db.query(WorkflowNode).filter_by(node_key="consumer").one()
@@ -124,7 +131,7 @@ def test_typed_handoff_requires_finite_value_and_source_validation(tmp_path,monk
 ])
 def test_typed_handoff_rejects_missing_or_incompatible_contract_fields(tmp_path,monkeypatch,override):
     engine,sessions,db,topic,experiment=_db(tmp_path,monkeypatch)
-    flow=WorkflowRun(topic_id=topic.id,experiment_id=experiment.id,goal="typed contract adversarial checks",status="QUEUED",graph_json={},created_at=datetime.utcnow())
+    flow=WorkflowRun(topic_id=topic.id,experiment_id=experiment.id,goal="typed contract adversarial checks",status="QUEUED",graph_json={},created_at=utc_now_naive())
     db.add(flow);db.flush()
     typed={"value":25.0,"unit":"pH","meaning":"calculated equilibrium pH","source_type":"LAB_RECORD",
         "source_id":"simulation-run:1:calculated_pH","validation_status":"NUMERICALLY_VALID","review_status":"COMPUTED","uncertainty":None}
@@ -134,9 +141,9 @@ def test_typed_handoff_rejects_missing_or_incompatible_contract_fields(tmp_path,
         typed.update(override)
     db.add_all([
         WorkflowNode(workflow_id=flow.id,node_key="source",tool_id="experiment.data_quality.v1",dependency_keys=[],
-            input_json={},output_json={"typed_outputs":{"calculated_pH":typed}},status="COMPLETED",created_at=datetime.utcnow()),
+            input_json={},output_json={"typed_outputs":{"calculated_pH":typed}},status="COMPLETED",created_at=utc_now_naive()),
         WorkflowNode(workflow_id=flow.id,node_key="consumer",tool_id="experiment.data_quality.v1",dependency_keys=["source"],
-            input_json={"pH":{"$ref":{"node":"source","path":"calculated_pH","unit":"pH","meaning":"calculated equilibrium pH"}}},created_at=datetime.utcnow())])
+            input_json={"pH":{"$ref":{"node":"source","path":"calculated_pH","unit":"pH","meaning":"calculated equilibrium pH"}}},created_at=utc_now_naive())])
     db.commit();db.close()
     assert worker.run_once("typed-contract-worker")
     db=sessions();consumer=db.query(WorkflowNode).filter_by(node_key="consumer").one()
@@ -146,7 +153,7 @@ def test_typed_handoff_rejects_missing_or_incompatible_contract_fields(tmp_path,
 
 def test_typed_phreeqc_handoff_rejects_nonexistent_persisted_source(tmp_path,monkeypatch):
     engine,sessions,db,topic,experiment=_db(tmp_path,monkeypatch)
-    flow=WorkflowRun(topic_id=topic.id,experiment_id=experiment.id,goal="reject missing persisted source",status="QUEUED",graph_json={},created_at=datetime.utcnow())
+    flow=WorkflowRun(topic_id=topic.id,experiment_id=experiment.id,goal="reject missing persisted source",status="QUEUED",graph_json={},created_at=utc_now_naive())
     db.add(flow);db.flush()
     typed={"value":8.2,"unit":"pH","meaning":"calculated equilibrium pH","source_type":"SIMULATION",
         "source_id":"simulation-run:999:calculated_pH","validation_status":"NUMERICALLY_VALID","review_status":"COMPUTED",
@@ -154,9 +161,9 @@ def test_typed_phreeqc_handoff_rejects_nonexistent_persisted_source(tmp_path,mon
         "parent_data_ids":[f"experiment:{experiment.id}"],"uncertainty":None}
     db.add_all([
         WorkflowNode(workflow_id=flow.id,node_key="source",tool_id="experiment.data_quality.v1",dependency_keys=[],
-            input_json={},output_json={"typed_outputs":{"calculated_pH":typed}},status="COMPLETED",created_at=datetime.utcnow()),
+            input_json={},output_json={"typed_outputs":{"calculated_pH":typed}},status="COMPLETED",created_at=utc_now_naive()),
         WorkflowNode(workflow_id=flow.id,node_key="consumer",tool_id="experiment.data_quality.v1",dependency_keys=["source"],
-            input_json={"pH":{"$ref":{"node":"source","path":"calculated_pH","unit":"pH","meaning":"calculated equilibrium pH"}}},created_at=datetime.utcnow())])
+            input_json={"pH":{"$ref":{"node":"source","path":"calculated_pH","unit":"pH","meaning":"calculated equilibrium pH"}}},created_at=utc_now_naive())])
     db.commit();db.close()
     assert worker.run_once("missing-source-worker")
     db=sessions();consumer=db.query(WorkflowNode).filter_by(node_key="consumer").one()
@@ -166,15 +173,15 @@ def test_typed_phreeqc_handoff_rejects_nonexistent_persisted_source(tmp_path,mon
 
 def test_typed_handoff_propagates_verified_source_lineage(tmp_path,monkeypatch):
     engine,sessions,db,topic,experiment=_db(tmp_path,monkeypatch)
-    flow=WorkflowRun(topic_id=topic.id,experiment_id=experiment.id,goal="typed handoff lineage",status="QUEUED",graph_json={},created_at=datetime.utcnow())
+    flow=WorkflowRun(topic_id=topic.id,experiment_id=experiment.id,goal="typed handoff lineage",status="QUEUED",graph_json={},created_at=utc_now_naive())
     db.add(flow);db.flush()
     typed={"value":25.0,"unit":"degC","meaning":"temperature","source_type":"LAB_RECORD",
         "source_id":"simulation-run:1:temperature","validation_status":"NUMERICALLY_VALID","review_status":"COMPUTED","uncertainty":None}
     db.add_all([
         WorkflowNode(workflow_id=flow.id,node_key="source",tool_id="experiment.data_quality.v1",dependency_keys=[],
-            input_json={},output_json={"typed_outputs":{"temperature":typed}},status="COMPLETED",created_at=datetime.utcnow()),
+            input_json={},output_json={"typed_outputs":{"temperature":typed}},status="COMPLETED",created_at=utc_now_naive()),
         WorkflowNode(workflow_id=flow.id,node_key="consumer",tool_id="experiment.data_quality.v1",dependency_keys=["source"],
-            input_json={"temperature":{"$ref":{"node":"source","path":"temperature","unit":"degC","meaning":"temperature"}}},created_at=datetime.utcnow())])
+            input_json={"temperature":{"$ref":{"node":"source","path":"temperature","unit":"degC","meaning":"temperature"}}},created_at=utc_now_naive())])
     db.commit();db.close()
     assert worker.run_once("typed-handoff-worker")
     db=sessions();consumer=db.query(WorkflowNode).filter_by(node_key="consumer").one()
@@ -186,15 +193,15 @@ def test_typed_handoff_propagates_verified_source_lineage(tmp_path,monkeypatch):
 
 def test_typed_handoff_converts_compatible_units_and_preserves_source_unit(tmp_path,monkeypatch):
     engine,sessions,db,topic,experiment=_db(tmp_path,monkeypatch)
-    flow=WorkflowRun(topic_id=topic.id,experiment_id=experiment.id,goal="unit conversion handoff",status="RUNNING",graph_json={},created_at=datetime.utcnow())
+    flow=WorkflowRun(topic_id=topic.id,experiment_id=experiment.id,goal="unit conversion handoff",status="RUNNING",graph_json={},created_at=utc_now_naive())
     db.add(flow);db.flush()
     db.add_all([
         WorkflowNode(workflow_id=flow.id,node_key="source",tool_id="experiment.data_quality.v1",dependency_keys=[],
             input_json={},output_json={"typed_outputs":{"volume":{"value":1000.0,"unit":"microliter","meaning":"measured liquid volume",
                 "source_type":"LAB_RECORD","source_id":"lab-record:1:volume","validation_status":"NUMERICALLY_VALID",
-                "review_status":"COMPUTED","uncertainty":10.0}}},status="COMPLETED",created_at=datetime.utcnow()),
+                "review_status":"COMPUTED","uncertainty":10.0}}},status="COMPLETED",created_at=utc_now_naive()),
         WorkflowNode(workflow_id=flow.id,node_key="consumer",tool_id="experiment.data_quality.v1",dependency_keys=["source"],
-            input_json={"volume":{"$ref":{"node":"source","path":"volume","unit":"milliliter","meaning":"measured liquid volume"}}},created_at=datetime.utcnow())])
+            input_json={"volume":{"$ref":{"node":"source","path":"volume","unit":"milliliter","meaning":"measured liquid volume"}}},created_at=utc_now_naive())])
     db.commit();db.close()
     assert worker.run_once("typed-unit-worker")
     db=sessions();consumer=db.query(WorkflowNode).filter_by(node_key="consumer").one()
@@ -210,10 +217,10 @@ def test_data_quality_gate_requires_review_before_dependent_tool(tmp_path,monkey
     engine,sessions,db,topic,experiment=_db(tmp_path,monkeypatch)
     step=ProcessStep(experiment_id=experiment.id,name="mix",step_type="process",order_index=0,description="")
     db.add(step);db.flush();db.add(ProcessVariable(process_step_id=step.id,name="temperature",value="25",unit=None))
-    flow=WorkflowRun(topic_id=topic.id,experiment_id=experiment.id,goal="require valid inputs before analysis",status="QUEUED",graph_json={},created_at=datetime.utcnow())
+    flow=WorkflowRun(topic_id=topic.id,experiment_id=experiment.id,goal="require valid inputs before analysis",status="QUEUED",graph_json={},created_at=utc_now_naive())
     db.add(flow);db.flush();db.add_all([
-        WorkflowNode(workflow_id=flow.id,node_key="quality",tool_id="experiment.data_quality.v1",dependency_keys=[],input_json={},created_at=datetime.utcnow()),
-        WorkflowNode(workflow_id=flow.id,node_key="analysis",tool_id="experiment.data_quality.v1",dependency_keys=["quality"],input_json={},created_at=datetime.utcnow())])
+        WorkflowNode(workflow_id=flow.id,node_key="quality",tool_id="experiment.data_quality.v1",dependency_keys=[],input_json={},created_at=utc_now_naive()),
+        WorkflowNode(workflow_id=flow.id,node_key="analysis",tool_id="experiment.data_quality.v1",dependency_keys=["quality"],input_json={},created_at=utc_now_naive())])
     db.commit();db.close()
     assert worker.run_once("test-worker") is True
     assert worker._workflow_claim("test-worker") is None
@@ -234,7 +241,8 @@ def test_worker_execution_timeout_is_enforced():
         worker._run_with_limits(1,LeaseStub(),lambda:__import__("time").sleep(3))
 
 def test_worker_cancellation_interrupts_active_operation():
-    import threading,time
+    import threading
+    import time
     class LeaseStub:
         lost=threading.Event();cancelled=threading.Event()
         def check(self):
@@ -247,8 +255,9 @@ def test_worker_cancellation_interrupts_active_operation():
 def test_real_phreeqc_workflow_persists_simulation_provenance_and_observations(tmp_path,monkeypatch):
     pytest.importorskip("phreeqpython")
     from fastapi.testclient import TestClient
+
     from app.db.database import get_db
-    from app.db.models import ScientificObservation,SimulationRun
+    from app.db.models import ScientificObservation, SimulationRun
     from app.main import app
     engine,sessions,db,topic,experiment=_db(tmp_path,monkeypatch);topic_id=topic.id;experiment_id=experiment.id;db.close()
     def get_test_db():
@@ -293,6 +302,7 @@ def test_real_phreeqc_workflow_persists_simulation_provenance_and_observations(t
 def test_phreeqc_planner_requires_explicit_approval_then_enqueues_real_dag(tmp_path,monkeypatch):
     pytest.importorskip("phreeqpython")
     from fastapi.testclient import TestClient
+
     from app.db.database import get_db
     from app.main import app
     engine,sessions,db,topic,experiment=_db(tmp_path,monkeypatch);topic_id=topic.id;experiment_id=experiment.id;db.close()
@@ -335,8 +345,8 @@ def test_two_dags_reuse_one_completed_phreeqc_calculation(tmp_path,monkeypatch):
         experiment_id=experiment.id,process_step_id=None,parameters=inputs)
     monkeypatch.setattr("app.worker.SessionLocal",sessions)
     monkeypatch.setattr(worker,"ROOT",__import__("pathlib").Path(__file__).resolve().parents[1])
-    from app.db.models import WorkflowNode,WorkflowRun
-    now=datetime.utcnow()
+    from app.db.models import WorkflowNode, WorkflowRun
+    now=utc_now_naive()
     first=WorkflowRun(topic_id=topic.id,experiment_id=experiment.id,goal="first equilibrium",status="QUEUED",graph_json={},created_at=now)
     second=WorkflowRun(topic_id=topic.id,experiment_id=experiment.id,goal="repeat equilibrium",status="QUEUED",graph_json={},created_at=now)
     db.add_all([first,second]);db.flush()
@@ -367,8 +377,8 @@ def test_two_dags_reuse_one_completed_phreeqc_calculation(tmp_path,monkeypatch):
 def test_forced_worker_process_death_recovers_expired_lease_and_fences_old_owner(tmp_path,monkeypatch):
     import time
     engine,sessions,db,topic,experiment=_db(tmp_path,monkeypatch)
-    flow=WorkflowRun(topic_id=topic.id,experiment_id=experiment.id,goal="crash recovery",status="QUEUED",graph_json={},created_at=datetime.utcnow())
-    db.add(flow);db.flush();db.add(WorkflowNode(workflow_id=flow.id,node_key="quality",tool_id="experiment.data_quality.v1",dependency_keys=[],input_json={},created_at=datetime.utcnow()))
+    flow=WorkflowRun(topic_id=topic.id,experiment_id=experiment.id,goal="crash recovery",status="QUEUED",graph_json={},created_at=utc_now_naive())
+    db.add(flow);db.flush();db.add(WorkflowNode(workflow_id=flow.id,node_key="quality",tool_id="experiment.data_quality.v1",dependency_keys=[],input_json={},created_at=utc_now_naive()))
     db.commit();node_id=db.query(WorkflowNode).one().id;db.close();engine.dispose()
     db_path=tmp_path/"worker.db";env={**os.environ,"LAB_PROCESS_DB_PATH":str(db_path)}
     backend_dir=os.path.dirname(os.path.dirname(__file__))
@@ -387,7 +397,7 @@ def test_forced_worker_process_death_recovers_expired_lease_and_fences_old_owner
         assert generation is not None,"worker never claimed its durable job"
         process.kill();process.wait(timeout=10)
         check_engine=create_engine(f"sqlite:///{db_path}");check_session=sessionmaker(bind=check_engine)()
-        node=check_session.get(WorkflowNode,node_id);node.lease_expires_at=datetime.utcnow().replace(year=2000);check_session.commit();check_session.close();check_engine.dispose()
+        node=check_session.get(WorkflowNode,node_id);node.lease_expires_at=utc_now_naive().replace(year=2000);check_session.commit();check_session.close();check_engine.dispose()
         recovered_engine=create_engine(f"sqlite:///{db_path}")
         monkeypatch.setattr(worker,"SessionLocal",sessionmaker(bind=recovered_engine))
         worker.recover_expired_leases()
@@ -402,7 +412,9 @@ def test_forced_worker_process_death_recovers_expired_lease_and_fences_old_owner
 def test_goal_planner_creates_and_runs_xrd_dag_with_fixture_file(tmp_path,monkeypatch):
     import hashlib
     from pathlib import Path
+
     from fastapi.testclient import TestClient
+
     from app.db.database import get_db
     from app.db.models import MaterialAnalysisRun
     from app.main import app
