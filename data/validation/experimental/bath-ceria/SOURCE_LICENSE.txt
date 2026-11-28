@@ -1,0 +1,4 @@
+Source record: https://researchdata.bath.ac.uk/1190/
+DOI: https://doi.org/10.15125/BATH-01190
+License for the listed individual measurement files: Creative Commons Attribution 4.0 (CC BY 4.0), as stated on the archive record.
+Cite: Manasi, I.; Castaing, R.; Edler, K.; Andalibi, M. (2022), Data set for “Surfactant Effects on the Synthesis of Porous Cerium Oxide from a Type IV Deep Eutectic Solvent”, University of Bath Research Data Archive.

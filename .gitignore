@@ -25,3 +25,6 @@ models/
 .playwright-tmp/
 frontend/test-results/
 frontend/playwright-report/
+
+# Large public validation datasets are fetched locally from docs/VALIDATION_DATASETS.md.
+data/validation/downloads/

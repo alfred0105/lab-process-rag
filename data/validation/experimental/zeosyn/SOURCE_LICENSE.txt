@@ -1,0 +1,4 @@
+Source: https://github.com/eltonpan/zeosyn_dataset
+Paper DOI: https://doi.org/10.1021/acscentsci.3c01615
+Repository license: MIT. The upstream repository LICENSE is copied alongside the dataset.
+Cite Pan et al., ACS Central Science (2024), “ZeoSyn: A Comprehensive Zeolite Synthesis Dataset Enabling Machine-learning Rationalization of Hydrothermal Parameters”.

@@ -1,0 +1,13 @@
+# SHA-256 for tracked public raw benchmark files; paths relative to repository root.
+4cf021b05dc023d9201a89189b657b12c5f8ac8350a40c8ce6c5c8d0b5899cdf  data/validation/experimental/bath-ceria/XRD_paper.zip
+ec6ff825559a27d3167d4e819477acba4c195cf57ab034a06ad0c5d05eef0d88  data/validation/experimental/bath-ceria/SEM_EDX_paper.zip
+d9231f47c4b6296e7ed9485211a6fca2e1ed8d0f62dbca9eb0ac0eb4560364d7  data/validation/experimental/bath-ceria/SAXS_paper.zip
+d2b0c4b72173d018164acb4216817787db826a02769b2c4123779a00e550bae3  data/validation/experimental/bath-ceria/N2sorption_paper.zip
+6b7ec5ef4d06be0254cc76c064bcb48d349e19c6a27cba32ae4aa894afdff0ed  data/validation/experimental/bath-ceria/CO_oxidation_paper.zip
+f53825862c4e6c9ef77a5c836bdcbf7d102154498ce5b5cf5f29a91d6c785ffb  data/validation/experimental/bath-ceria/XPS_CeOx_Data.xlsx
+cef19611e0b9a4c810ab97130a0186fdfbb98aed8cb20275e996e6b23127389e  data/validation/experimental/bath-ceria/TPR_data_paper.zip
+95f9b8f5d1464fc3d577d93f9551e40cc984b5b475a49ddc8177f598c3c1987c  data/validation/experimental/zeosyn/ZEOSYN.xlsx
+11c621288d41ac144d29b13b0f8503b3820b7d6e8b1f6ff24dff335c196d76be  data/validation/evidence/scifact/data.tar.gz
+# SHA-256 for local-only large files (not committed, paths still relative to repo root).
+0f6df92072c4529388a6a904bee2c7563886dede9f8739f12a81d00b8b2958a3  data/validation/downloads/solution_synthesis_recipes.json
+f0dfa2f482ed7256a4432a5537903a9b0b249d6f4e0512065d73e17ca1ea9794  data/validation/downloads/stirred_tank_piv.zip
