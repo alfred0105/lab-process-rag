@@ -4,6 +4,14 @@
 **저장소:** [alfred0105/lab-process-rag](https://github.com/alfred0105/lab-process-rag)
 **검토 기준:** `main` at `86b8d84df7fbc748dffbfc2570ee7d6d068038f8` before Phase 5 Stage 2. Earlier entries preserve their historical commit references; the current Phase 4/5 state is recorded in the closure sections below.
 
+## Current implementation review — 2026-11-28
+
+이 문서의 날짜가 붙은 Phase 상태 표는 당시의 역사적 스냅샷이다. 최신 로컬 점검은 [`SYSTEM_AUDIT_2026-11-28.md`](SYSTEM_AUDIT_2026-11-28.md)를 기준으로 읽는다. Phase 전체 완료를 새로 선언하지 않으며, 아래의 현재 변경 원장은 실제 코드와 이번 검증 결과만 기록한다.
+
+- `backend/app/api/routes.py`는 분석·도구 실행·도우미 경로를 포함해 단일 파일로 계속 비대하다. 이번에는 연구 주제, 재료, 방법 버전, 실험 CRUD 및 비교/실패 분석 API를 `experiment_routes.py`로 이동하고 기존 URL 계약을 유지했다.
+- 라우트 분리 뒤 전체 Backend 회귀를 다시 실행해 **284개 통과**했고, OpenAPI에서 주요 주제/실험 경로도 확인했다. 남은 큰 모듈은 별도 책임 경계를 검토한 뒤 단계별로 정리한다.
+- 모델 기반 과학 판단과 물리 시뮬레이션은 실제 연구 데이터/기준값을 이용한 외부 검증이 남아 있으므로 소프트웨어 테스트 통과와 과학적 검증을 구분한다.
+
 ## Latest official status — Phase 7 core closure / Phase 8 core / Phase 9 registration (2026-11-01)
 
 Current development register is based on `main` after Phase 7 final integration (`7987488070c450afe0e39ac92f4d0df645aa8d0f`) and the Phase 8 workspace implementation commit when recorded. Historical status snapshots below are retained as history and do not override this newest register.
@@ -195,7 +203,8 @@ Phase 5 — Learned JEV Decision Head is `IN_PROGRESS`; Stage 1 is `PHASE_5_STAG
 | STAB-009 | 기존 API 계약·오류/필수입력 검증 유지, 도메인별 라우트와 서비스 계층으로 점진 분리 | P0 | IN_PROGRESS | backend/app/api/routes.py, schemas/core.py, frontend/src/api/client.ts | 기존 통합 테스트 통과 및 API smoke | 0ccad66 | 대형 routes.py 분리, API 계약/오류 호환 통합 테스트 |
 | STAB-010 | 기존 대형 frontend 컴포넌트 분할, any 축소, Pydantic/TypeScript schema 일치, 로딩/오류/취소/재시도와 stale response 관리 | P1 | IN_PROGRESS | frontend/src/components/, api/client.ts, types/index.ts | 타입검사 및 build 통과 | 0ccad66 | 비동기 화면 전환·취소 및 컴포넌트 테스트 |
 | STAB-011 | 기존 실험 실행의 편집에서 원본 ID·공정·측정·부분 실험 기록을 보존하고 provenance 필드의 변경을 차단 | P0 | VERIFIED (metadata path) | `backend/app/api/routes.py`, `backend/tests/test_experiment_update_preservation.py`, `frontend/src/components/ProcessTimeline.tsx` | PUT은 기존 실행을 제자리 갱신; 선택 실험 결과 요약에서 이름·목표·날짜·시간·실험자·상태·메모 편집 UI 연결; `npm run build` 통과; `.venv/bin/pytest -q tests/test_experiment_update_preservation.py`: 1 passed, 6 dependency warnings | `ea240b8` + 현재 UI 변경 | child record별 correction API와 UI, 원본 값의 수정 감사이력; API는 기존 결과/공정 기록 교체를 계속 거부 |
-| ARCH-001 | routes.py를 experiments/materials/papers/analysis/simulation/decisions/optimization/assistant API 모듈로 점진 분리하고 공통 오류·응답 schema 및 기존 route 호환을 유지 | P1 | IN_PROGRESS | `backend/app/api/routes.py`, `paper_routes.py`, `simulation_routes.py`, `experiment_serialization.py`, `backend/app/services/simulation/status.py`; 화면은 기존 React/Vite → HTML/CSS 구성을 유지하며 Streamlit 미사용 | 논문·검색 및 시뮬레이션 라우트를 도메인별 모듈로 이동하고 공유 실험 직렬화로 중복 제거; 자동 포맷 및 미사용 import 정리. `pytest -q` 277 passed, `npm run build` 성공, Ruff 미사용 import 검사 통과; OpenAPI 141개 경로 생성, 핵심 논문·검색·시뮬레이션 route 확인 | 35a1054 | 나머지 실험·분석·assistant/decision/optimization 라우트 분리; 전체 라우터 구조 정리 지속 |
+| STAB-012 | 연구 주제·재료·방법 버전·실험 CRUD 라우트를 일반 분석/AI API에서 분리하고 기존 URL 계약과 데이터 처리를 유지 | P1 | VERIFIED (experiment route boundary) | `backend/app/api/experiment_routes.py`, `backend/app/api/routes.py`, `backend/app/main.py` | 28개 도메인 route 이동; OpenAPI의 topic, method, experiment, update, demo seed 경로/메서드 확인; 전체 Backend 284 passed | 현재 변경 | `routes.py`에는 analysis/tool/assistant 경로가 3,146줄 남아 있다. 해당 책임을 공통 상태·serialization 경계를 확인하며 단계적으로 분리 |
+| ARCH-001 | routes.py를 experiments/materials/papers/analysis/simulation/decisions/optimization/assistant API 모듈로 점진 분리하고 공통 오류·응답 schema 및 기존 route 호환을 유지 | P1 | IN_PROGRESS | `backend/app/api/routes.py`, `experiment_routes.py`, `paper_routes.py`, `simulation_routes.py`, `experiment_serialization.py`, `backend/app/services/simulation/status.py`; 화면은 기존 React/Vite → HTML/CSS 구성을 유지하며 Streamlit 미사용 | 논문·검색·시뮬레이션 라우트를 도메인별로 유지하고 주제/재료/방법/실험 라우트 28개를 추가 분리. 전체 `pytest -q` 284 passed, OpenAPI 핵심 경로 확인, Ruff unused-import 검사 통과. | `35a1054` + 현재 변경 | `routes.py`에 analysis/tool/assistant/decision 관련 약 3,146줄이 남아 있다. 공유 실험 직렬화, 인증/의존성, 오류 응답 계약을 유지하며 다음 도메인 경계를 설계·검증 |
 | ARCH-002 | llm.py의 문장 생성, 기존 Gemma 후보 token 선택, JEV 추론, tool 선택/실행, 의미 매핑, 모델 resource lifecycle를 독립 service로 분리 | P1 | NOT_STARTED | backend/app/services/llm.py, tool_registry.py | 현재 registry 경계만 존재 | — | API 분리와 provider 계약 정의 후 순차 이관 |
 
 ## Phase 1 — 정규화 데이터, 승인 검토 및 마이그레이션

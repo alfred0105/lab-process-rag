@@ -35,6 +35,7 @@
 | AUDIT-TIME-001 | 애플리케이션과 SQLAlchemy 모델 기본값, workflow fixture가 deprecated `datetime.utcnow()`를 사용해 전체 테스트에서 반복 경고를 냈다. | `app.db.time.utc_now_naive()`를 공통으로 사용한다. 기존 SQLite `DateTime` 열에 맞춰 UTC instant를 만든 뒤 timezone 표시만 제거하여 데이터 저장 형식과 비교 규칙을 유지한다. | 전체 pytest 경고가 직전 실행의 422개에서 6개로 감소했다. 새 회귀 테스트가 반환값의 naive UTC 성질을 검증한다. |
 | AUDIT-BACKUP-001 | 마이그레이션 전 백업 구현이 있지만, 임시 DB 파일을 복원하여 행과 무결성을 확인하는 자동 복구 drill이 없었다. | 시작 시 schema mismatch에서 사용하는 SQLite online backup 경로를 임시 DB 대상으로 실행하는 회귀 테스트를 추가했다. 복사 복구본의 integrity, FK, 저장 행을 검사한다. | `backend/tests/test_backup_restore.py` 통과; 실제 운영 DB와 파일은 사용하지 않음. 업로드 파일과 DB의 동시 복구는 여전히 미검증이다. |
 | AUDIT-DB-001 | 현재 SQLite 데이터베이스의 선언된 참조 무결성과 파일 무결성이 최신 점검 결과로 기록되지 않았다. | 사용자 DB에 쓰지 않는 `mode=ro` 연결로 `PRAGMA integrity_check`와 `PRAGMA foreign_key_check`를 실행했다. | 현재 local DB: `integrity_check=ok`, FK 위반 0건. 애플리케이션 JSON 참조, 중복 업무 키, conversion-failure catalog는 별도 검토가 필요하다. |
+| AUDIT-ARCH-001 | 주제·방법·실험 CRUD 라우트와 분석/AI API가 3,992줄의 단일 `routes.py`에 함께 있어 변경 책임과 테스트 위치를 찾기 어렵다. | 실험 기록 도메인 라우트 28개와 관련 직렬화/생성 처리를 `experiment_routes.py`로 분리했다. FastAPI 앱에 동일한 경로/메서드로 등록하고, 분리된 파일의 unused import를 제거하고 포맷했다. | 전체 Backend `284 passed, 6 warnings`; OpenAPI에서 topics, methods, experiments, update, demo seed 경로 확인. `routes.py`는 3,146줄로 줄었으나 analysis/tool/assistant API가 여전히 남아 있어 추가 분리가 필요하다. |
 
 ## 이번에 반영한 제품 정리
 
@@ -46,7 +47,7 @@
 
 ## 검증
 
-- Backend 전체: `284 passed, 6 warnings` (2026-11-28, Python 3.12 가상환경; backup/restore와 실험 편집 보존 회귀 포함). 경고는 남은 SWIG 및 Starlette/httpx 의존성 deprecation이다.
+- Backend 전체: `284 passed, 6 warnings` (2026-11-28, Python 3.12 가상환경; backup/restore와 실험 편집 보존 회귀 포함). 라우트 모듈 분리 후 전체 테스트도 통과했다. 경고는 남은 SWIG 및 Starlette/httpx 의존성 deprecation이다.
 - Frontend production build: 성공 (Vite 6.4.5, 1767 modules; 이번 빌드에서 별도 chunk-size 경고 없음).
 - Qwen 3.5 4B UI 응답: 이전 격리 테스트에서 502 `invalid response shape`를 재현했다. mock 기반 복구 회귀 테스트 3개는 통과했지만, 실제 Qwen 호출은 하지 않아 실제 모델 동작의 수정 여부는 미검증이다.
 - 이번 후속 수정의 도구 버전 회귀 테스트: `1 passed`.
