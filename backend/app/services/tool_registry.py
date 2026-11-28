@@ -245,8 +245,6 @@ def recommend_tools(record: dict, analysis_runs: list[dict], *, goal: str = "", 
     state=ScientificStateBuilder.build(record,analysis_runs)
     modalities=set(state["available_modalities"])
     conditions=state["conditions"]
-    condition_names={str(item.get("name", "")).casefold().replace("_", " ") for item in conditions}
-    normalized=" ".join(condition_names)
     output=[]
     for tool in registry.list():
         item={**tool,"readiness":"UNAVAILABLE","missing_inputs":[],"reason":"Tool is not available for this record."}

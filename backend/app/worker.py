@@ -481,7 +481,7 @@ def _execute_node(node_id:int,worker_id:str,generation:int,lease:Lease):
                     "tool_version":definition.version,"algorithm_version":"phreeqc-adapter:2","database_sha256":payload.get("database_sha256"),
                     "topic_id":workflow.topic_id,"experiment_id":workflow.experiment_id,"process_step_id":simulation.process_step_id,
                     "worker_id":worker_id,"workflow_id":workflow.id,"idempotency_key":simulation.idempotency_key,
-                    "validation":output["validation"],"review_status":"COMPUTED","source_type":"SIMULATION",
+                    "validation":output["validation"],"review_status":"COMPUTED",
                     "parent_data_ids":[f"experiment:{workflow.experiment_id}"]+([f"process-step:{simulation.process_step_id}"] if simulation.process_step_id else [])}}
                 simulation.status="completed"; simulation.worker_id=None; simulation.lease_expires_at=None
                 simulation.heartbeat_at=finished; simulation.finished_at=finished; simulation.log_text="Completed by durable workflow worker."

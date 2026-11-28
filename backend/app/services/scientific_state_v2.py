@@ -291,7 +291,6 @@ def from_legacy_state(state: dict[str, Any]) -> dict[str, Any]:
                          "rejected_observation_count": None, "measurement_completeness": completeness,
                          "available_modality_count": None, "uncertainty_available": None,
                          "uncertainty_missing_count": None, "mean_relative_uncertainty": None, "quality_status": "UNKNOWN",
-                         "mean_relative_uncertainty": None,
                          "unit_compatibility": "UNKNOWN", "normalization_status": "UNKNOWN"},
         "analysis": {"available_analysis_type_count": None, "completed_analysis_count": analysis_done,
                      "pending_analysis_count": analysis_pending, "failed_analysis_count": None,
@@ -530,7 +529,7 @@ class StructuredDecisionHeadV2:
         reasons = []
         status = "IN_DISTRIBUTION"
         state_v = canonical_state(state)
-        experiment=state_v["experiment"];measurement=state_v["measurements"];analysis=state_v["analysis"]
+        experiment=state_v["experiment"];measurement=state_v["measurements"]
         simulation=state_v["simulation"];optimization=state_v["optimization"];provenance=state_v["provenance"]
         contradictions=[]
         if optimization.get("optimization_ready") is True and optimization.get("gp_model_available") is False:

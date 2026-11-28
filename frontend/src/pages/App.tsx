@@ -140,14 +140,12 @@ export default function App() {
     ["Experiments", FlaskConical],
     ["Analysis", Microscope],
   ];
+  // 자주 쓰는 작업만 주 메뉴에 두고, 같은 목적의 상세 도구는 해당 화면에 모은다.
   const otherTabs: [Tab, any][] = [
-    ["Campaign", TrendingUp],
     ["Optimization", TrendingUp],
     ["Simulation", Beaker],
     ["Papers", BookOpen],
-    ["Benchmarks", Database],
     ["Assistant", Sparkles],
-    ["Decision", Sparkles],
   ];
   if (!selectedTopicId)
     return (
@@ -380,6 +378,8 @@ export default function App() {
               >
                 {t("Add a paper")}
               </button>
+              <button className="button outline" onClick={() => setTab("Analysis")}>{t("Analyze measurements")}</button>
+              <button className="button outline" onClick={() => setTab("Simulation")}>{t("Open simulations")}</button>
             </section>
           )}
           {error && (
@@ -721,17 +721,12 @@ export default function App() {
             </Suspense>
           )}
           {tab === "Optimization" && selectedTopic && (
-            <Suspense
-              fallback={<div className="loading-panel">Loading optimizer…</div>}
-            >
-              <OptimizationPanel
-                topic={selectedTopic}
-                initialMethodVersionId={
-                  experiments.find((item) => item.id === activeRunId)
-                    ?.method_version_id ?? undefined
-                }
-              />
-            </Suspense>
+            <>
+              {/* GP/BO를 주 흐름으로 두고 캠페인과 JEV 검토는 필요할 때 같은 화면에서 연다. */}
+              <Suspense fallback={<div className="loading-panel">Loading optimizer…</div>}><OptimizationPanel topic={selectedTopic} initialMethodVersionId={experiments.find(item => item.id === activeRunId)?.method_version_id ?? undefined} /></Suspense>
+              <details className="related-tools-disclosure"><summary>{t("Closed-loop experiment campaign")}<small>{t("Review an iterative sequence of next-step suggestions.")}</small></summary><Suspense fallback={<div className="loading-panel">Loading campaign…</div>}><CampaignPanel topicId={selectedTopicId!} experiments={experiments} initialExperimentId={activeRunId ?? undefined} /></Suspense></details>
+              <details className="related-tools-disclosure"><summary>{t("Decision model review")}<small>{t("Inspect model readiness, feedback and shadow decisions.")}</small></summary><Suspense fallback={<div className="loading-panel">Loading decision model…</div>}><DecisionPanel topicId={selectedTopicId!} experiments={experiments} initialExperimentId={activeRunId ?? undefined} /></Suspense></details>
+            </>
           )}
           {tab === "Analysis" && (
             <Suspense
@@ -771,6 +766,7 @@ export default function App() {
               <LiteratureBenchmarks />
             </Suspense>
           )}
+          {tab === "Papers" && !selectedPaper && <Suspense fallback={<div className="loading-panel">Loading literature reference data…</div>}><LiteratureBenchmarks /></Suspense>}
           {tab === "Assistant" && (
             <Suspense
               fallback={<div className="loading-panel">Loading assistant…</div>}

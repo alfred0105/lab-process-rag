@@ -65,7 +65,6 @@ def merge_legacy_method_drafts():
             if len(members)<2: continue
             canonical,version=members[0]
             canonical.name=(version.process_map[0].get("name") if version.process_map else canonical.name) or canonical.name
-            duplicates=[method.id for method,_ in members[1:]]
             all_versions=[item.id for _,item in members]
             runs=db.query(Experiment).filter(Experiment.method_version_id.in_(all_versions)).order_by(Experiment.id).all()
             for run_number,run in enumerate(runs,1):

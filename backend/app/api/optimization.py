@@ -236,7 +236,6 @@ def _research_dataset(db, request):
     # Duplicate database rows referencing the same source are not extra evidence.
     unique=[]; seen={}
     for sample in samples:
-        key=(sample["experiment_id"],sample["target_observation_id"])
         source_key=(sample["experiment_id"],tuple(sample["source_ids"]))
         prior=seen.get(source_key)
         if prior:
@@ -247,7 +246,6 @@ def _research_dataset(db, request):
     samples=unique
     # Optional aggregation is explicit and only valid for independent replicate
     # measurements with known positive standard uncertainties at identical X.
-    raw_samples=list(samples)
     if request.replicate_policy == "inverse_variance_mean":
         grouped={}
         for sample in samples:
