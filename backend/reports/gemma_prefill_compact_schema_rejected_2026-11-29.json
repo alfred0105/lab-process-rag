@@ -1,0 +1,113 @@
+{
+  "measured_at_utc": "2026-11-29T11:39:54.482224+00:00",
+  "scope": "Three warm repetitions on one synthetic saved-record-shaped input; no database write.",
+  "model": "gemma4:12b",
+  "context_tokens": 4096,
+  "output_token_limit": 512,
+  "max_concurrent_requests": 1,
+  "host_memory_bytes": 25769803776,
+  "ollama_ps_snapshot": "NAME          ID              SIZE       PROCESSOR    CONTEXT    RUNNER    UNTIL              \ngemma4:12b    c7597fc90b86    10.0 GB    100% GPU     4096       mlx       4 minutes from now",
+  "summary": {
+    "median_output_tokens": 182,
+    "median_generation_tokens_per_second": 34.77,
+    "median_request_wall_seconds": 5.4112,
+    "all_record_checks_exact": false
+  },
+  "limitations": [
+    "Repeated generations of one synthetic recipe are a prompt/runtime regression check, not an independent scientific accuracy benchmark.",
+    "Density and viscosity are thermo mixture-rule screening estimates with zinc-acetate ionic and complexation effects excluded; exact_record_checks do not validate these estimates.",
+    "Ollama residency is not peak process RSS or total operating-system memory pressure."
+  ],
+  "trials": [
+    {
+      "trial": 1,
+      "prompt_tokens": 720,
+      "output_tokens": 182,
+      "generation_tokens_per_second": 37.247252388788986,
+      "request_wall_seconds": 4.9175,
+      "done_reason": "stop",
+      "exact_record_checks": {
+        "substrate_length_mm": false,
+        "substrate_width_mm": false,
+        "dispensed_volume_ml": false,
+        "nonvolatile_volume_fraction": false,
+        "cycles": true,
+        "two_spin_stages": true,
+        "drying_temperature_c": true,
+        "drying_duration_s": true
+      },
+      "returned_bindings": [],
+      "returned_material_roles": [],
+      "rejected_bindings": 0,
+      "missing_fields": [
+        "dispensed_volume_ml",
+        "drying_mass_transfer_m_s",
+        "nonvolatile_volume_fraction",
+        "solid_molar_volume_m3_mol",
+        "substrate_length_mm",
+        "substrate_width_mm"
+      ],
+      "screening_property_model_status": "SCREENING_ESTIMATE_SOLUTE_EXCLUDED"
+    },
+    {
+      "trial": 2,
+      "prompt_tokens": 720,
+      "output_tokens": 182,
+      "generation_tokens_per_second": 33.30816005083338,
+      "request_wall_seconds": 5.477,
+      "done_reason": "stop",
+      "exact_record_checks": {
+        "substrate_length_mm": false,
+        "substrate_width_mm": false,
+        "dispensed_volume_ml": false,
+        "nonvolatile_volume_fraction": false,
+        "cycles": true,
+        "two_spin_stages": true,
+        "drying_temperature_c": true,
+        "drying_duration_s": true
+      },
+      "returned_bindings": [],
+      "returned_material_roles": [],
+      "rejected_bindings": 0,
+      "missing_fields": [
+        "dispensed_volume_ml",
+        "drying_mass_transfer_m_s",
+        "nonvolatile_volume_fraction",
+        "solid_molar_volume_m3_mol",
+        "substrate_length_mm",
+        "substrate_width_mm"
+      ],
+      "screening_property_model_status": "SCREENING_ESTIMATE_SOLUTE_EXCLUDED"
+    },
+    {
+      "trial": 3,
+      "prompt_tokens": 720,
+      "output_tokens": 182,
+      "generation_tokens_per_second": 34.766269824539144,
+      "request_wall_seconds": 5.4112,
+      "done_reason": "stop",
+      "exact_record_checks": {
+        "substrate_length_mm": false,
+        "substrate_width_mm": false,
+        "dispensed_volume_ml": false,
+        "nonvolatile_volume_fraction": false,
+        "cycles": true,
+        "two_spin_stages": true,
+        "drying_temperature_c": true,
+        "drying_duration_s": true
+      },
+      "returned_bindings": [],
+      "returned_material_roles": [],
+      "rejected_bindings": 0,
+      "missing_fields": [
+        "dispensed_volume_ml",
+        "drying_mass_transfer_m_s",
+        "nonvolatile_volume_fraction",
+        "solid_molar_volume_m3_mol",
+        "substrate_length_mm",
+        "substrate_width_mm"
+      ],
+      "screening_property_model_status": "SCREENING_ESTIMATE_SOLUTE_EXCLUDED"
+    }
+  ]
+}

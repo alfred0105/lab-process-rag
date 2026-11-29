@@ -1,0 +1,180 @@
+{
+  "measured_at_utc": "2026-11-29T11:41:13.849051+00:00",
+  "scope": "Three warm repetitions on one synthetic saved-record-shaped input; no database write.",
+  "model": "gemma4:12b",
+  "context_tokens": 4096,
+  "output_token_limit": 512,
+  "max_concurrent_requests": 1,
+  "host_memory_bytes": 25769803776,
+  "ollama_ps_snapshot": "NAME          ID              SIZE     PROCESSOR    CONTEXT    RUNNER    UNTIL              \ngemma4:12b    c7597fc90b86    10 GB    100% GPU     4096       mlx       4 minutes from now",
+  "summary": {
+    "median_output_tokens": 292,
+    "median_generation_tokens_per_second": 30.27,
+    "median_request_wall_seconds": 9.949,
+    "all_record_checks_exact": true
+  },
+  "limitations": [
+    "Repeated generations of one synthetic recipe are a prompt/runtime regression check, not an independent scientific accuracy benchmark.",
+    "Density and viscosity are thermo mixture-rule screening estimates with zinc-acetate ionic and complexation effects excluded; exact_record_checks do not validate these estimates.",
+    "Ollama residency is not peak process RSS or total operating-system memory pressure."
+  ],
+  "trials": [
+    {
+      "trial": 1,
+      "prompt_tokens": 727,
+      "output_tokens": 292,
+      "generation_tokens_per_second": 30.26983889693667,
+      "request_wall_seconds": 9.6849,
+      "done_reason": "stop",
+      "exact_record_checks": {
+        "substrate_length_mm": true,
+        "substrate_width_mm": true,
+        "dispensed_volume_ml": true,
+        "nonvolatile_volume_fraction": true,
+        "cycles": true,
+        "two_spin_stages": true,
+        "drying_temperature_c": true,
+        "drying_duration_s": true
+      },
+      "returned_bindings": [
+        {
+          "target": "substrate_length_mm",
+          "source_path": "steps[0].variables[0].value"
+        },
+        {
+          "target": "substrate_width_mm",
+          "source_path": "steps[0].variables[1].value"
+        },
+        {
+          "target": "dispensed_volume_ml",
+          "source_path": "steps[1].variables[0].value"
+        },
+        {
+          "target": "density_kg_m3",
+          "source_path": "steps[1].variables[1].value"
+        },
+        {
+          "target": "dynamic_viscosity_pa_s",
+          "source_path": "steps[1].variables[2].value"
+        },
+        {
+          "target": "nonvolatile_volume_fraction",
+          "source_path": "steps[1].variables[3].value"
+        }
+      ],
+      "returned_material_roles": [],
+      "rejected_bindings": 0,
+      "missing_fields": [
+        "drying_mass_transfer_m_s",
+        "solid_molar_volume_m3_mol"
+      ],
+      "screening_property_model_status": null
+    },
+    {
+      "trial": 2,
+      "prompt_tokens": 727,
+      "output_tokens": 314,
+      "generation_tokens_per_second": 31.641066827049443,
+      "request_wall_seconds": 9.949,
+      "done_reason": "stop",
+      "exact_record_checks": {
+        "substrate_length_mm": true,
+        "substrate_width_mm": true,
+        "dispensed_volume_ml": true,
+        "nonvolatile_volume_fraction": true,
+        "cycles": true,
+        "two_spin_stages": true,
+        "drying_temperature_c": true,
+        "drying_duration_s": true
+      },
+      "returned_bindings": [
+        {
+          "target": "substrate_length_mm",
+          "source_path": "steps[0].variables[0].value"
+        },
+        {
+          "target": "substrate_width_mm",
+          "source_path": "steps[0].variables[1].value"
+        },
+        {
+          "target": "dispensed_volume_ml",
+          "source_path": "steps[1].variables[0].value"
+        },
+        {
+          "target": "density_kg_m3",
+          "source_path": "steps[1].variables[1].value"
+        },
+        {
+          "target": "dynamic_viscosity_pa_s",
+          "source_path": "steps[1].variables[2].value"
+        },
+        {
+          "target": "nonvolatile_volume_fraction",
+          "source_path": "steps[1].variables[3].value"
+        }
+      ],
+      "returned_material_roles": [
+        "solvent",
+        "precursor",
+        "complexing_agent"
+      ],
+      "rejected_bindings": 0,
+      "missing_fields": [
+        "drying_mass_transfer_m_s",
+        "solid_molar_volume_m3_mol"
+      ],
+      "screening_property_model_status": null
+    },
+    {
+      "trial": 3,
+      "prompt_tokens": 727,
+      "output_tokens": 292,
+      "generation_tokens_per_second": 29.09859599925036,
+      "request_wall_seconds": 10.0777,
+      "done_reason": "stop",
+      "exact_record_checks": {
+        "substrate_length_mm": true,
+        "substrate_width_mm": true,
+        "dispensed_volume_ml": true,
+        "nonvolatile_volume_fraction": true,
+        "cycles": true,
+        "two_spin_stages": true,
+        "drying_temperature_c": true,
+        "drying_duration_s": true
+      },
+      "returned_bindings": [
+        {
+          "target": "substrate_length_mm",
+          "source_path": "steps[0].variables[0].value"
+        },
+        {
+          "target": "substrate_width_mm",
+          "source_path": "steps[0].variables[1].value"
+        },
+        {
+          "target": "dispensed_volume_ml",
+          "source_path": "steps[1].variables[0].value"
+        },
+        {
+          "target": "density_kg_m3",
+          "source_path": "steps[1].variables[1].value"
+        },
+        {
+          "target": "dynamic_viscosity_pa_s",
+          "source_path": "steps[1].variables[2].value"
+        },
+        {
+          "target": "nonvolatile_volume_fraction",
+          "source_path": "steps[1].variables[3].value"
+        }
+      ],
+      "returned_material_roles": [],
+      "rejected_bindings": 0,
+      "missing_fields": [
+        "drying_mass_transfer_m_s",
+        "solid_molar_volume_m3_mol"
+      ],
+      "screening_property_model_status": null
+    }
+  ]
+}

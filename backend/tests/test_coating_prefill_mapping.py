@@ -100,6 +100,16 @@ def test_prefill_never_invents_coating_cycle_count_and_recovers_only_labeled_sav
     assert recovered["provenance"]["coating_cycles"]["mapping"] == "saved_record_label_fallback"
 
 
+def test_malformed_model_array_items_do_not_crash_saved_recipe_mapping():
+    mapping={**_mapping(),"bindings":["not an object",*_mapping()["bindings"]],
+        "material_roles":["solvent",{"material_index":1,"role":"solvent"}],
+        "missing_inputs":["not a structured missing-input item"],"notes":"not a list"}
+    result=apply_gemma_coating_map(_user_recipe(),mapping,coating_cycles=5)
+    assert result["simulation_inputs"]["dispensed_volume_ml"]==0.05
+    assert result["simulation_inputs"]["solvents"]==[{"solvent_id":"ethanol","volume_fraction":1.0}]
+    assert result["rejected_mappings"][0]["reason"]=="binding_must_be_object"
+
+
 def test_coating_mapper_uses_bounded_output_and_keeps_sources_in_server_record(monkeypatch):
     captured = {}
 
@@ -118,6 +128,8 @@ def test_coating_mapper_uses_bounded_output_and_keeps_sources_in_server_record(m
     assert 384 <= captured["options"]["num_predict"] <= 768
     assert "deterministically recovers named spin RPM/duration pairs" in captured["messages"][0]["content"]
     assert "Do not return bindings for those fields" in captured["messages"][0]["content"]
+    assert "so leave missing_inputs empty" in captured["messages"][0]["content"]
+    assert "Return compact JSON with keys bindings" in captured["messages"][0]["content"]
     assert all("value" not in binding for binding in json.loads(json_text)["bindings"])
 
 

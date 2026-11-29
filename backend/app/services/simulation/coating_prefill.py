@@ -151,6 +151,7 @@ def make_gemma_mapping_record(record: dict) -> dict:
 
 
 def apply_gemma_coating_map(record: dict, mapping: dict, coating_cycles: int | None = None) -> dict:
+    # 모델 JSON은 스키마가 맞더라도 각 배열 원소의 타입을 보장하지 않으므로 서버 경계에서 다시 확인한다.
     inputs: dict[str, Any] = {key: None for key in _ALLOWED if key not in {"spin_rpm", "spin_duration_s"}}
     provenance: dict[str, Any] = {}
     if coating_cycles is not None:
@@ -159,7 +160,11 @@ def apply_gemma_coating_map(record: dict, mapping: dict, coating_cycles: int | N
     spin_steps: dict[tuple[int, int], dict[str, Any]] = {}
     mapped_paths: set[str] = set()
     rejected = []
-    for binding in mapping.get("bindings", [])[:60]:
+    bindings = mapping.get("bindings", []) if isinstance(mapping.get("bindings"), list) else []
+    for binding in bindings[:60]:
+        if not isinstance(binding, dict):
+            rejected.append({"reason": "binding_must_be_object"})
+            continue
         target = binding.get("target")
         path = binding.get("source_path")
         if isinstance(path, str) and path.startswith("$."):
@@ -261,7 +266,10 @@ def apply_gemma_coating_map(record: dict, mapping: dict, coating_cycles: int | N
     # Accept solvent identities only when Gemma labels a saved material as a
     # solvent and its name maps to the local vetted solvent catalog.
     roles_by_index = {}
-    for entry in mapping.get("material_roles", [])[:len(record.get("materials", []))]:
+    material_roles = mapping.get("material_roles", []) if isinstance(mapping.get("material_roles"), list) else []
+    for entry in material_roles[:len(record.get("materials", []))]:
+        if not isinstance(entry, dict):
+            continue
         try:
             idx = int(entry.get("material_index"))
             if 0 <= idx < len(record.get("materials", [])) and entry.get("role") in {"precursor", "solvent", "complexing_agent", "substrate", "other"}:
@@ -297,7 +305,8 @@ def apply_gemma_coating_map(record: dict, mapping: dict, coating_cycles: int | N
                 if inputs.get(key) is None:
                     inputs[key] = property_estimate[key]
                     provenance[key] = {"source": "model_estimate", "model_id": property_estimate["model_id"], "status": property_estimate["status"], "temperature_c": property_estimate["temperature_c"]}
-    missing = [item for item in list(mapping.get("missing_inputs", []))[:30]
+    model_missing = mapping.get("missing_inputs", []) if isinstance(mapping.get("missing_inputs"), list) else []
+    missing = [item for item in model_missing[:30] if isinstance(item, dict)
                if not (item.get("field") in {"density_kg_m3", "dynamic_viscosity_pa_s"} and inputs.get(item.get("field")) is not None)]
     for target in ["substrate_length_mm", "substrate_width_mm", "dispensed_volume_ml", "density_kg_m3", "dynamic_viscosity_pa_s", "nonvolatile_volume_fraction", "drying_temperature_c", "drying_duration_s", "drying_mass_transfer_m_s", "solid_molar_volume_m3_mol"]:
         if inputs.get(target) is None and not any(item.get("field") == target for item in missing):
@@ -327,7 +336,7 @@ def apply_gemma_coating_map(record: dict, mapping: dict, coating_cycles: int | N
         "model": "Gemma semantic mapping + deterministic unit conversion",
         "simulation_inputs": inputs,
         "provenance": provenance,
-        "material_roles": mapping.get("material_roles", [])[:30],
+        "material_roles": material_roles[:30],
         "missing_inputs": missing,
         "dependency_plan": _dependency_plan(missing),
         "property_estimate": property_estimate,
@@ -337,6 +346,6 @@ def apply_gemma_coating_map(record: dict, mapping: dict, coating_cycles: int | N
         "will_run_drying_simulation": not drying_missing,
         "rejected_mappings": rejected[:30],
         "chemistry_estimate": _known_zno_chemistry(record),
-        "notes": [str(x)[:300] for x in mapping.get("notes", [])[:10]],
+        "notes": [str(x)[:300] for x in (mapping.get("notes", []) if isinstance(mapping.get("notes"), list) else [])[:10]],
         "will_run_simulation": not missing,
     }

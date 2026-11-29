@@ -662,7 +662,7 @@ export default function MagneticHydrothermalLab({
         if (!("workflow" in queued) || !queued.workflow) throw new Error("DAG 작업을 대기열에 넣지 못했습니다.");
         let workflow=queued.workflow;
         stages.push(...workflow.nodes.filter(node=>node.tool_id.startsWith("coating.")).map(node=>({
-          name:node.tool_id==="coating.solvent.matrix.v1"?"기록 재료로 용액 물성 추정":node.tool_id==="coating.spin.ebp.v1"?"스핀 코팅":node.tool_id==="coating.drying.solvent.v1"?"용매 건조":"열처리 일정",
+          name:node.tool_id==="coating.solvent.matrix.v1"?t("Estimated solvent density and viscosity"):node.tool_id==="coating.spin.ebp.v1"?t("Spin coating"):node.tool_id==="coating.drying.solvent.v1"?t("Drying"):t("Thermal profile"),
           status:"waiting",
         })));
         setCoatingWorkflow([...stages]);
@@ -677,23 +677,23 @@ export default function MagneticHydrothermalLab({
           const result=(node.output as any)?.result;
           if (node.tool_id==="coating.spin.ebp.v1"&&result) {
             spinOutput=result;setCoatResult(result);
-            stages.push({name:"스핀 코팅",status:node.status==="COMPLETED"?"completed":"blocked",
-              result:node.status==="COMPLETED"?`${result.results.end_of_spin_wet_thickness_um.toPrecision(4)} μm 습윤막`:node.error});
+            stages.push({name:t("Spin coating"),status:node.status==="COMPLETED"?"completed":"blocked",
+              result:node.status==="COMPLETED"?`${result.results.end_of_spin_wet_thickness_um.toPrecision(4)} μm · ${t("Estimated wet-film thickness")}`:node.error});
           } else if (node.tool_id==="coating.drying.solvent.v1"&&result) {
             setDryResult(result);
-            stages.push({name:"용매 건조",status:node.status==="COMPLETED"?"completed":"blocked",
-              result:node.status==="COMPLETED"?`${result.results.nominal_nonvolatile_thickness_um.toPrecision(4)} μm 명목 건조막`:node.error});
+            stages.push({name:t("Drying"),status:node.status==="COMPLETED"?"completed":"blocked",
+              result:node.status==="COMPLETED"?`${result.results.nominal_nonvolatile_thickness_um.toPrecision(4)} μm · ${t("Estimated nominal dry-film thickness")}`:node.error});
           } else if (node.tool_id==="coating.thermal.profile.v1"&&result) {
             setThermalResult(result);
-            stages.push({name:"열처리 일정",status:node.status==="COMPLETED"?"completed":"blocked",
-              result:node.status==="COMPLETED"?`${result.results.total_cycle_min.toPrecision(4)}분 온도 프로파일`:node.error});
+            stages.push({name:t("Thermal profile"),status:node.status==="COMPLETED"?"completed":"blocked",
+              result:node.status==="COMPLETED"?`${result.results.total_cycle_min.toPrecision(4)} min · ${t("Programmed thermal-cycle duration")}`:node.error});
           } else if (node.tool_id==="coating.solvent.matrix.v1"&&result) {
             const density=result.properties?.density_kg_m3;
             const viscosity=result.properties?.dynamic_viscosity_pa_s;
-            stages.push({name:"기록 재료로 용액 물성 추정",status:node.status==="COMPLETED"?"completed":"blocked",
-              result:node.status==="COMPLETED"?`${density.toPrecision(4)} kg/m³ · ${(viscosity*1000).toPrecision(4)} mPa·s · 추정값`:node.error});
+            stages.push({name:t("Estimated solvent density and viscosity"),status:node.status==="COMPLETED"?"completed":"blocked",
+              result:node.status==="COMPLETED"?`${density.toPrecision(4)} kg/m³ · ${(viscosity*1000).toPrecision(4)} mPa·s · ${t("Screening estimate")}`:node.error});
           } else if (node.tool_id.startsWith("coating.")) {
-            const name=node.tool_id==="coating.solvent.matrix.v1"?"기록 재료로 용액 물성 추정":node.tool_id==="coating.spin.ebp.v1"?"스핀 코팅":node.tool_id==="coating.drying.solvent.v1"?"용매 건조":"열처리 일정";
+            const name=node.tool_id==="coating.solvent.matrix.v1"?t("Estimated solvent density and viscosity"):node.tool_id==="coating.spin.ebp.v1"?t("Spin coating"):node.tool_id==="coating.drying.solvent.v1"?t("Drying"):t("Thermal profile");
             stages.push({name,status:["QUEUED","RUNNING","WAITING_FOR_CACHE"].includes(node.status)?"waiting":"blocked",reason:node.error||undefined});
           }
         }

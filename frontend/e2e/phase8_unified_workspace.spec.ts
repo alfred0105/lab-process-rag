@@ -165,9 +165,9 @@ test('saved coating process submits recorded inputs to the durable simulation pl
   await expect.poll(() => queuedInput).not.toBeUndefined();
   await expect.poll(() => workflowPolls).toBeGreaterThan(0);
   const workflowSummary = page.locator('.simulation-source-summary').filter({ hasText: 'Linked simulation workflow' });
-  await expect(workflowSummary).toContainText('2.500 μm 습윤막');
-  await expect(workflowSummary).toContainText('0.1000 μm 명목 건조막');
-  await expect(workflowSummary).toContainText('850.0 kg/m³ · 2.000 mPa·s · 추정값');
+  await expect(workflowSummary).toContainText('2.500 μm · Estimated wet-film thickness');
+  await expect(workflowSummary).toContainText('0.1000 μm · Estimated nominal dry-film thickness');
+  await expect(workflowSummary).toContainText('850.0 kg/m³ · 2.000 mPa·s · Screening estimate');
   await expect(page.locator('.simulation-result-grid').last()).toBeVisible();
   await expect.poll(() => planningInput?.simulation_inputs?.drying?.duration_s).toBe(300);
   expect(planningInput.simulation_inputs.spin.coating_cycles).toBe(2);
