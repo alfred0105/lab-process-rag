@@ -656,7 +656,7 @@ export default function MagneticHydrothermalLab({
         value.trim()&&Number.isFinite(Number(value))&&Number(value)>0);
       const recordedBarDensity=bar.liquid_density_kg_m3.trim()?Number(bar.liquid_density_kg_m3):undefined;
       const recordedBarViscosity=bar.dynamic_viscosity_pa_s.trim()?Number(bar.dynamic_viscosity_pa_s):undefined;
-      const estimateBarProperties=keepRecordedEstimate&&!recordedBarDensity&&!recordedBarViscosity;
+      const estimateBarProperties=Boolean(estimatedProperties&&!recordedBarDensity&&!recordedBarViscosity);
       const stirBarDraft=barHasGeometryAndSpeed&&(estimateBarProperties||(recordedBarDensity&&recordedBarViscosity))?{
         bar_length_mm:Number(bar.bar_length_mm),bar_diameter_mm:Number(bar.bar_diameter_mm),rpm:Number(bar.rpm),
         liquid_density_kg_m3:recordedBarDensity??Number(estimatedProperties?.density_kg_m3),
@@ -666,7 +666,7 @@ export default function MagneticHydrothermalLab({
         ...(bar.bottom_clearance_mm.trim()?{bottom_clearance_mm:Number(bar.bottom_clearance_mm)}:{}),
       }:undefined;
       const planning={topic_id:sourceRun.topic_id,experiment_id:sourceRun.id,goal:"spin coating process simulation and film drying",
-        simulation_inputs:{spin:spinInputs,...(keepRecordedEstimate?{use_recorded_solvent_estimate:true}:{}),...(dryingDraft?{drying:dryingDraft}:{}),...(thermalDraft?{thermal:thermalDraft}:{}),...(stirBarDraft?{stir_bar:stirBarDraft}:{}),process_step_ids:processStepIds}};
+        simulation_inputs:{spin:spinInputs,...(keepRecordedEstimate?{use_recorded_solvent_estimate:true}:{}),...(estimateBarProperties?{use_recorded_solvent_estimate_for_stirring:true}:{}),...(dryingDraft?{drying:dryingDraft}:{}),...(thermalDraft?{thermal:thermalDraft}:{}),...(stirBarDraft?{stir_bar:stirBarDraft}:{}),process_step_ids:processStepIds}};
       try {
         const preview=await planWorkflow(planning);
         if ("workflow" in preview) throw new Error("계획 미리보기 응답 형식이 올바르지 않습니다.");

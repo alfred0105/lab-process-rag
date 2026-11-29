@@ -153,7 +153,7 @@ def test_recorded_solvent_estimate_becomes_a_typed_upstream_simulation():
     changed=plan_workflow(goal="spin coating",record={**_record(),"materials":materials},analysis_runs=[],
         simulation_inputs={"spin":{**spin,"density_kg_m3":spin["density_kg_m3"]+1},"use_recorded_solvent_estimate":True})
     assert not any(node["tool_id"]=="coating.solvent.matrix.v1" for node in changed["nodes"])
-    assert any("일치하지 않아 연결을 보류" in item for item in changed["missing_inputs"])
+    assert any("사용자가 수정한 값" in item for item in changed["missing_inputs"])
 
 
 def test_recorded_solvent_estimate_can_feed_magnetic_stir_bar_without_guessing_geometry():
@@ -177,7 +177,22 @@ def test_recorded_solvent_estimate_can_feed_magnetic_stir_bar_without_guessing_g
         "meaning":"screening solvent matrix density"}
     assert stir["inputs"]["inputs"]["dynamic_viscosity_pa_s"]["$ref"]["node"]=="solvent_properties"
 
+    # 코팅 물성을 연구자가 조정해도, 교반의 누락 물성은 별도 추정·연결할 수 있다.
+    independent=plan_workflow(goal="spin coating and stir-bar descriptors",record={**_record(),"materials":materials},analysis_runs=[],
+        simulation_inputs={"spin":{**spin,"density_kg_m3":spin["density_kg_m3"]+20},"stir_bar":stir_bar,
+            "use_recorded_solvent_estimate_for_stirring":True})
+    independent_stir=next(node for node in independent["nodes"] if node["tool_id"]=="mixing.magnetic_stir_bar.v1")
+    independent_spin=next(node for node in independent["nodes"] if node["tool_id"]=="coating.spin.ebp.v1")
+    assert independent_spin["inputs"]["inputs"]["density_kg_m3"]==spin["density_kg_m3"]+20
+    assert independent_stir["inputs"]["inputs"]["liquid_density_kg_m3"]["$ref"]["node"]=="solvent_properties"
+
     # 기록된 바 치수나 RPM이 없으면 생성된 stir-bar 단계에 임의값을 채우지 않는다.
     no_bar=plan_workflow(goal="spin coating",record={**_record(),"materials":materials},analysis_runs=[],
         simulation_inputs={"spin":spin,"use_recorded_solvent_estimate":True})
     assert not any(node["tool_id"]=="mixing.magnetic_stir_bar.v1" for node in no_bar["nodes"])
+
+    stale=plan_workflow(goal="spin coating and stir-bar descriptors",record={**_record(),"materials":materials},analysis_runs=[],
+        simulation_inputs={"spin":spin,"stir_bar":{**stir_bar,"liquid_density_kg_m3":stir_bar["liquid_density_kg_m3"]+50},
+            "use_recorded_solvent_estimate_for_stirring":True})
+    assert not any(node["tool_id"]=="mixing.magnetic_stir_bar.v1" for node in stale["nodes"])
+    assert any("서버 재계산값과 일치하지 않아" in item for item in stale["missing_inputs"])

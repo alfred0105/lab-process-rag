@@ -15,6 +15,7 @@ def _plan_coating_process(inputs: dict, materials: list[dict] | None = None) -> 
 
     process_steps=inputs.get("process_step_ids") or {}
     spin=inputs.get("spin")
+    stir_bar=inputs.get("stir_bar")
     try:
         if not isinstance(spin,dict): raise ValueError("spin 입력 묶음이 필요합니다.")
         ProcessSimulationAdapter("coating.spin.ebp.v1").validate_inputs(spin)
@@ -24,26 +25,40 @@ def _plan_coating_process(inputs: dict, materials: list[dict] | None = None) -> 
     missing=[]
     spin_inputs=dict(spin)
     spin_dependencies=["validate_record"]
-    solvent_estimate_linked=False
-    if inputs.get("use_recorded_solvent_estimate") is True:
+    solvent_estimate_linked_for_stirring=False
+    estimate_for_spin=inputs.get("use_recorded_solvent_estimate") is True
+    estimate_for_stirring=(inputs.get("use_recorded_solvent_estimate_for_stirring") is True
+        or estimate_for_spin)
+    if estimate_for_spin or estimate_for_stirring:
         # 클라이언트가 보낸 수치나 추정 결과는 신뢰하지 않고, 저장된 재료에서 서버가 다시 계산한다.
         from app.services.simulation.solution_properties import estimate_solvent_matrix_properties
         estimate=estimate_solvent_matrix_properties(materials or [],25.0)
-        matches=bool(estimate) and all(
+        spin_matches=bool(estimate) and all(
             isinstance(spin.get(key),(int,float)) and not isinstance(spin.get(key),bool)
             and math.isclose(float(spin[key]),float(estimate[key]),rel_tol=1e-8,abs_tol=1e-12)
             for key in ("density_kg_m3","dynamic_viscosity_pa_s"))
-        if matches:
+        stir_matches=bool(estimate and isinstance(stir_bar,dict)) and all(
+            isinstance(stir_bar.get(key),(int,float)) and not isinstance(stir_bar.get(key),bool)
+            and math.isclose(float(stir_bar[key]),float(estimate[source_key]),rel_tol=1e-8,abs_tol=1e-12)
+            for key,source_key in (("liquid_density_kg_m3","density_kg_m3"),
+                                   ("dynamic_viscosity_pa_s","dynamic_viscosity_pa_s")))
+        if estimate_for_spin and not spin_matches:
+            missing.append("코팅 물성은 사용자가 수정한 값을 유지해 자동 추정 연결을 보류했습니다.")
+        if estimate_for_stirring and not stir_matches:
+            missing.append("교반 용액 물성이 저장 재료의 서버 재계산값과 일치하지 않아 자동 연결을 보류했습니다.")
+        if (estimate_for_spin and spin_matches) or (estimate_for_stirring and stir_matches):
             nodes.append({"key":"solvent_properties","tool_id":"coating.solvent.matrix.v1",
                 "depends_on":["validate_record"],"inputs":{"inputs":{"temperature_c":25.0}}})
+        if estimate_for_spin and spin_matches:
             for key,unit,meaning in (("density_kg_m3","kg/m3","screening solvent matrix density"),
                                       ("dynamic_viscosity_pa_s","Pa·s","screening solvent matrix dynamic viscosity")):
                 path="properties."+key
                 spin_inputs[key]={"$ref":{"node":"solvent_properties","path":path,"unit":unit,"meaning":meaning}}
             spin_dependencies=["validate_record","solvent_properties"]
-            solvent_estimate_linked=True
-        else:
-            missing.append("저장된 재료로 재계산한 용액 물성이 화면의 자동 추정값과 일치하지 않아 연결을 보류했습니다.")
+        solvent_estimate_linked_for_stirring=estimate_for_stirring and stir_matches
+        # 계산값을 입력하겠다고 한 소비처에서 재검산 결과가 달라지면 그 노드는 실행하지 않는다.
+        if estimate_for_stirring and not stir_matches:
+            stir_bar=None
     nodes.append({"key":"spin_coating","tool_id":"coating.spin.ebp.v1","depends_on":spin_dependencies,
         "inputs":{"inputs":spin_inputs,"process_step_id":process_steps.get("spin")}})
     drying=inputs.get("drying")
@@ -78,7 +93,6 @@ def _plan_coating_process(inputs: dict, materials: list[dict] | None = None) -> 
                 nodes.append({"key":"thermal_profile","tool_id":"coating.thermal.profile.v1","depends_on":[previous_stage],
                     "inputs":{"inputs":thermal,"process_step_id":process_steps.get("thermal")}})
 
-    stir_bar=inputs.get("stir_bar")
     if stir_bar is not None:
         try:
             ProcessSimulationAdapter("mixing.magnetic_stir_bar.v1").validate_inputs(stir_bar)
@@ -87,7 +101,7 @@ def _plan_coating_process(inputs: dict, materials: list[dict] | None = None) -> 
         else:
             stir_inputs=dict(stir_bar)
             stir_dependencies=["validate_record"]
-            if solvent_estimate_linked:
+            if solvent_estimate_linked_for_stirring:
                 for key,source_key,unit,meaning in (
                     ("liquid_density_kg_m3","density_kg_m3","kg/m3","screening solvent matrix density"),
                     ("dynamic_viscosity_pa_s","dynamic_viscosity_pa_s","Pa·s","screening solvent matrix dynamic viscosity")):
