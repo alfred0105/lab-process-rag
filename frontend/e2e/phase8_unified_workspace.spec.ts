@@ -141,7 +141,6 @@ test('saved coating process submits recorded inputs to the durable simulation pl
     queuedInput = body;
     await route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ plan: {}, workflow }) });
   });
-  await page.route('**/api/workflows/902**', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...workflow, status: 'COMPLETED' }) }));
   await page.route('**/api/simulations/coating/spin', async route => { throw new Error('Saved runs must use the durable workflow DAG.'); });
   await page.route('**/api/simulations/coating/drying', async route => { throw new Error('Saved runs must use the durable workflow DAG.'); });
   await page.route('**/api/simulations/coating/runs', async route => { throw new Error('Workflow outputs are persisted by the worker.'); });

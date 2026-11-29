@@ -110,14 +110,16 @@ def test_coating_plan_links_spin_wet_film_output_to_drying_and_withholds_missing
     drying={"solids_volume_fraction":0.04,"solid_molar_volume_m3_mol":0.0001,
         "solvents":[{"solvent_id":"ethanol","volume_fraction":1}],"temperature_c":25,
         "mass_transfer_m_s":0.001,"duration_s":120}
+    thermal={"ambient_temperature_c":25,"anneal_temperature_c":130,"ramp_rate_c_min":0,"hold_time_min":5}
     plan=plan_workflow(goal="spin coating then film drying",record=_record(),analysis_runs=[],
-        simulation_inputs={"spin":spin,"drying":drying})
+        simulation_inputs={"spin":spin,"drying":drying,"thermal":thermal})
     assert plan["action"]=="RUN_SIMULATION" and plan["executable"]
     assert [node["tool_id"] for node in plan["nodes"]]==[
-        "experiment.data_quality.v1","coating.spin.ebp.v1","coating.drying.solvent.v1"]
+        "experiment.data_quality.v1","coating.spin.ebp.v1","coating.drying.solvent.v1","coating.thermal.profile.v1"]
     ref=plan["nodes"][2]["inputs"]["inputs"]["wet_thickness_um"]["$ref"]
     assert ref=={"node":"spin_coating","path":"results.end_of_spin_wet_thickness_um",
         "unit":"um","meaning":"end-of-spin wet-film thickness"}
+    assert plan["nodes"][3]["depends_on"]==["film_drying"]
 
     partial=plan_workflow(goal="스핀 코팅 후 박막 건조",record=_record(),analysis_runs=[],
         simulation_inputs={"spin":spin,"drying":{"temperature_c":25}})

@@ -657,7 +657,6 @@ export default function MagneticHydrothermalLab({
         const queued=await planWorkflow({...planning,enqueue:true});
         if (!("workflow" in queued) || !queued.workflow) throw new Error("DAG 작업을 대기열에 넣지 못했습니다.");
         let workflow=queued.workflow;
-        // 장시간 계산의 진행 상태를 즉시 보여주며, 저장된 출력은 완료 후 아래에서 갱신한다.
         stages.push(...workflow.nodes.filter(node=>node.tool_id.startsWith("coating.")).map(node=>({
           name:node.tool_id==="coating.spin.ebp.v1"?"스핀 코팅":node.tool_id==="coating.drying.solvent.v1"?"용매 건조":"열처리 일정",
           status:"waiting",
@@ -667,6 +666,8 @@ export default function MagneticHydrothermalLab({
           await new Promise(resolve=>window.setTimeout(resolve,500));
           workflow=await getWorkflow(workflow.id,sourceRun.topic_id);
         }
+        // 대기 중 행을 완료 결과 행으로 교체해 동일 단계가 중복되어 보이지 않게 한다.
+        stages.length=0;
         for (const node of workflow.nodes) {
           const result=(node.output as any)?.result;
           if (node.tool_id==="coating.spin.ebp.v1"&&result) {
@@ -681,11 +682,14 @@ export default function MagneticHydrothermalLab({
             setThermalResult(result);
             stages.push({name:"열처리 일정",status:node.status==="COMPLETED"?"completed":"blocked",
               result:node.status==="COMPLETED"?`${result.results.total_cycle_min.toPrecision(4)}분 온도 프로파일`:node.error});
+          } else if (node.tool_id.startsWith("coating.")) {
+            const name=node.tool_id==="coating.spin.ebp.v1"?"스핀 코팅":node.tool_id==="coating.drying.solvent.v1"?"용매 건조":"열처리 일정";
+            stages.push({name,status:["QUEUED","RUNNING","WAITING_FOR_CACHE"].includes(node.status)?"waiting":"blocked",reason:node.error||undefined});
           }
         }
         if (preview.missing_inputs.length) stages.push({name:"다음 단계에 필요한 입력",status:"needs_input",missing:preview.missing_inputs});
         if (!["COMPLETED","PARTIAL"].includes(workflow.status)) stages.push({name:"DAG 실행 상태",status:"waiting",reason:`${workflow.status} · ${workflow.error||"Worker 처리 대기"}`});
-        setCoatingWorkflow(stages);setBusy("");return;
+        setCoatingWorkflow(stages.map(stage=>({...stage})));setBusy("");return;
       } catch (e) {
         setError(e instanceof Error?e.message:String(e));setBusy("");return;
       }

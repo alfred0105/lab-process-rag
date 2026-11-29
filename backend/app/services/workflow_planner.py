@@ -52,7 +52,8 @@ def _plan_coating_process(inputs: dict) -> tuple[list[dict], list[str], list[str
             except (TypeError,ValueError) as exc:
                 missing.append(f"열처리 입력 확인: {exc}")
             else:
-                nodes.append({"key":"thermal_profile","tool_id":"coating.thermal.profile.v1","depends_on":["validate_record"],
+                previous_stage="film_drying" if any(node["key"]=="film_drying" for node in nodes) else "spin_coating"
+                nodes.append({"key":"thermal_profile","tool_id":"coating.thermal.profile.v1","depends_on":[previous_stage],
                     "inputs":{"inputs":thermal,"process_step_id":process_steps.get("thermal")}})
     reasons=["기록된 공정 입력만 사용합니다. 스핀 코팅의 습윤막 출력은 출처와 단위를 보존해 건조 모델로 전달합니다."]
     if missing: reasons.append("값이 없는 후속 단계는 보류하고 실행 가능한 공정 단계만 계획했습니다.")
