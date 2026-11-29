@@ -1,6 +1,6 @@
 # Lab Process RAG — 지속 결함 감사 및 보완 기록
 
-점검일: 2026-11-29 18:00 KST
+점검일: 2026-11-29 18:03 KST
 범위: 사용자 제공 Zn acetate dihydrate/ethanol/MEA 코팅 기록을 Gemma 입력 매핑으로 연결하는 경로, 공정 작업공간 캔버스, 현재 테스트 상태.  
 원칙: 실행 코드와 관측 결과만 `VERIFIED`로 기록한다. 논문 데이터·데모·시뮬레이터 실행은 실제 실험 정확도 검증으로 간주하지 않는다.
 
@@ -12,6 +12,7 @@
 | GAP-002 | Gemma가 누락 설명과 긴 사유를 반복 출력해 불필요한 토큰을 생성했고, 출력 한도 도달 시 부분 결과가 유효한 JSON처럼 반환될 수 있었다. | Gemma 출력은 `target/source_path` 중심의 간결한 JSON으로 제한하고, 응답 길이 한도를 입력 필드 수에 따라 384~768로 제한한다. 누락 입력과 의존성 사유는 결정론적 서버가 만든다. `done_reason=length`면 부분 매핑을 거부한다. | 비스트리밍 앱 호출 3회: 매회 677 prompt/288 output tokens, 7 bindings, 0 rejected; 요청 중앙값 8.55 s, 생성 중앙값 34.68 tokens/s. 같은 매핑 계약을 사용한 후속 streaming 3회: 673 prompt/288 output tokens, 모두 정상 JSON·7 bindings, warm TTFT 중앙값 0.122 s (0.120–0.132), 요청 중앙값 7.796 s, 생성 중앙값 36.98 tokens/s. 비스트리밍 실험의 앞선 상세 응답 681 tokens/35.59 tokens/s/20.263 s 한 번과 비교해 출력 토큰은 57.7% 적었으나 조건·표본이 달라 일반 성능 향상으로 일반화하지 않는다. |
 | GAP-003 | 캔버스의 일부만 밝은 테마라 작업 패널·도구 버튼·인스펙터가 기본 다크 스타일과 섞였고, 두 단계짜리 공정에도 큰 미니맵이 표시됐다. | 패널·필터·범례·컨트롤·노드·빈 상태를 따뜻한 밝은 색으로 통일하고, 노드가 4개 미만이면 미니맵을 숨긴다. | 생산 빌드 성공. Playwright에서 패널/컨트롤 CSS 및 2노드 미니맵 숨김 확인. 375px 너비에서 캔버스·인스펙터 세로 배치와 문서 가로 넘침 없음 확인. |
 | GAP-011 | 건조 모델은 비유한 고형분·NaN 시간 입력을 솔버 경계까지 넘길 수 있었고, 코팅 횟수의 소수값은 `int()` 절삭으로 조용히 다른 실험 수로 계산될 수 있었다. Arrhenius 파라미터의 NaN도 명시 거부되지 않았다. | 건조 계산 시간을 0초 초과 30일 이하로 제한하고 고형분/시간 유한성을 확인한다. 코팅 횟수는 1–30 정수만 받는다. Arrhenius 상수와 총 열처리 시간이 유한한지 검증한다. | `tests/test_magnetic_hydrothermal.py`: 12 passed. 비정상 JSON 숫자는 서비스 입력 경계에서, 30일 초과/분수 회수는 실제 API에서 검증했다. |
+| GAP-012 | 시뮬레이션 작업공간의 React 컴포넌트는 8,500자 이상이 한 줄에 압축되어 공정 입력→Gemma 매핑→서버 검증→단계별 실행 경계를 리뷰하기 어려웠다. | 동작과 컴포넌트 경계를 유지한 채 일반 포맷을 적용하고, 입력 상태·저장 Run 동기화·Gemma source mapping·모델별 API 호출/단계 전달 구역에 한국어 책임 주석을 추가했다. 새 헬퍼 함수는 만들지 않았다. | Vite production build 통과(1,767 modules), Playwright 전체 11 passed (49.1 s; 375px viewport 포함). |
 
 ## 시뮬레이터 적용 범위 재감사 — 2026-11-29 17:53 KST
 
@@ -72,3 +73,4 @@ npm run test:e2e
 - 현재 streaming 성능 표본 3회: warm TTFT 중앙값 0.122 s (0.120–0.132), 요청 중앙값 7.796 s, 36.98 output tokens/s 중앙값; 세 응답 모두 JSON 파싱 및 7개 source binding 통과. 저장 연구 Run을 만들지 않고 임시 입력만 사용했다.
 - 시뮬레이션 경계값 targeted suite: 12 passed. 변경 파일의 치명 오류 정적 검사(`ruff --select E9,F63,F7,F82`) 통과.
 - 프런트엔드 빌드 재실행 성공(1,767 modules; Vite chunk-size 경고 없음). Gemma 사전입력 API 변경 이후 Playwright E2E도 재실행해 11 passed (50.0 s); 375px 작업공간 및 시뮬레이션 누락 입력 경로 포함.
+- `MagneticHydrothermalLab.tsx`는 압축된 한 줄 코드를 책임별 일반 포맷으로 풀고 데이터 흐름 주석을 추가했다. 변경 후 production build와 Playwright 11/11 재실행 통과; 추가 헬퍼는 도입하지 않았다.
