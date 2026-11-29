@@ -58,7 +58,7 @@ test('simulation readiness localizes missing coating inputs in English', async (
     contentType: 'application/json',
     body: JSON.stringify({
       record_code: 'E2E-COATING-001',
-      simulation_inputs: { coating_cycles: 5, spin_program: [], solvents: [] },
+      simulation_inputs: { coating_cycles: null, spin_program: [], solvents: [] },
       missing_inputs: [{ field: 'substrate_length_mm', why_needed: '기판 길이를 직접 측정해야 합니다.' }],
       dependency_plan: [{ field: 'substrate_length_mm', action: '기판 길이를 직접 측정해야 합니다.', action_en: 'Measure the substrate length; no model currently predicts its dimensions.', auto_run: false }],
       rejected_mappings: [],
@@ -75,6 +75,7 @@ test('simulation readiness localizes missing coating inputs in English', async (
   const coatingSource = page.getByLabel('Select your synthesized material record as the coating source');
   await coatingSource.selectOption({ label: 'E2E-COATING-001 · Synthetic coating source · 2026-01-04' });
 
+  await expect(page.getByLabel('Coating cycles')).toHaveValue('');
   await expect(page.getByText('Still needed before running')).toBeVisible();
   await expect(page.getByText(/Substrate length — Measure the substrate length/)).toBeVisible();
   await expect(page.getByText(/Next step: Measure the substrate length/)).toBeVisible();
@@ -83,6 +84,62 @@ test('simulation readiness localizes missing coating inputs in English', async (
   await expect(page.getByLabel('Annealing temperature °C')).toHaveValue('');
   await expect(page.getByLabel('Heating rate (0 = immediate)')).toHaveValue('');
   await expect(page.getByLabel('Hold time min')).toHaveValue('');
+  let spinRequests = 0;
+  await page.route('**/api/simulations/coating/spin', async route => { spinRequests += 1; await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }); });
+  await page.getByRole('button', { name: 'Run available linked simulations' }).click();
+  await expect(page.getByText(/코팅 횟수|coating_cycles/)).toBeVisible();
+  await expect(page.getByRole('listitem').filter({ hasText: '용매 건조' })).toContainText('waiting');
+  await expect.poll(() => spinRequests).toBe(0);
+});
+
+test('saved coating process passes the computed wet-film thickness into the drying simulator', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('lab-process-language', 'en'));
+  let spinInput: any;
+  let dryingInput: any;
+  let savedInput: any;
+  await page.route('**/api/simulations/coating/prefill', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      record_code: 'E2E-COATING-CHAIN',
+      simulation_inputs: {
+        coating_cycles: 2, substrate_length_mm: 25, substrate_width_mm: 25,
+        dispensed_volume_ml: 0.05, density_kg_m3: 850, dynamic_viscosity_pa_s: 0.002,
+        nonvolatile_volume_fraction: 0.04,
+        spin_program: [{ rpm: 500, duration_s: 5 }, { rpm: 3000, duration_s: 30 }],
+        solvents: [{ solvent_id: 'ethanol', volume_fraction: 1 }], solvent_id: 'ethanol', solvent_fraction: 1,
+        solids_volume_fraction: 0.04, solid_molar_volume_m3_mol: 0.0001,
+        drying_temperature_c: 130, drying_duration_s: 300, drying_mass_transfer_m_s: 0.001,
+      },
+      missing_inputs: [], spin_missing_inputs: [], drying_missing_inputs: [],
+      dependency_plan: [], rejected_mappings: [], property_estimate: null, chemistry_estimate: null,
+    }),
+  }));
+  await page.route('**/api/simulations/coating/spin', async route => {
+    spinInput = route.request().postDataJSON();
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ results: { end_of_spin_wet_thickness_um: 2.5 } }) });
+  });
+  await page.route('**/api/simulations/coating/drying', async route => {
+    dryingInput = route.request().postDataJSON();
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ results: { nominal_nonvolatile_thickness_um: 0.1 } }) });
+  });
+  await page.route('**/api/simulations/coating/runs', async route => {
+    savedInput = route.request().postDataJSON();
+    await route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ id: 901 }) });
+  });
+
+  await page.goto('/');
+  await page.getByRole('button', { name: /Playwright process canvas fixture/ }).click();
+  await page.locator('.app-workstation-sidebar .app-nav-item').filter({ hasText: 'Simulation' }).click();
+  await page.getByLabel('Select your synthesized material record as the coating source').selectOption({ label: 'E2E-COATING-001 · Synthetic coating source · 2026-01-04' });
+  await expect(page.getByLabel('Coating cycles')).toHaveValue('2');
+  await page.getByRole('button', { name: 'Run available linked simulations' }).click();
+  await expect.poll(() => dryingInput?.wet_thickness_um).toBe(2.5);
+  expect(spinInput.coating_cycles).toBe(2);
+  expect(dryingInput.solvents).toEqual([{ solvent_id: 'ethanol', volume_fraction: 1 }]);
+  expect(dryingInput.duration_s).toBe(300);
+  await expect.poll(() => savedInput?.inputs?.drying?.duration_s).toBe(300);
+  expect(savedInput.inputs.spin.coating_cycles).toBe(2);
 });
 
 test('simulation status does not label installed engines as missing while the local probe is pending', async ({ page }) => {

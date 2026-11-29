@@ -150,10 +150,12 @@ def make_gemma_mapping_record(record: dict) -> dict:
     }
 
 
-def apply_gemma_coating_map(record: dict, mapping: dict, coating_cycles: int = 5) -> dict:
+def apply_gemma_coating_map(record: dict, mapping: dict, coating_cycles: int | None = None) -> dict:
     inputs: dict[str, Any] = {key: None for key in _ALLOWED if key not in {"spin_rpm", "spin_duration_s"}}
-    inputs["coating_cycles"] = int(coating_cycles)
-    provenance = {"coating_cycles": {"source": "user_request", "value": int(coating_cycles)}}
+    provenance: dict[str, Any] = {}
+    if coating_cycles is not None:
+        inputs["coating_cycles"] = int(coating_cycles)
+        provenance["coating_cycles"] = {"source": "user_request", "value": int(coating_cycles)}
     spin_steps: dict[tuple[int, int], dict[str, Any]] = {}
     mapped_paths: set[str] = set()
     rejected = []
@@ -235,6 +237,23 @@ def apply_gemma_coating_map(record: dict, mapping: dict, coating_cycles: int = 5
                 if normalized is not None:
                     inputs[target] = normalized
                     provenance[target] = {"source": path, "original_value": value, "unit": unit, "mapping": "saved_record_label_fallback"}
+    # 코팅 횟수도 명시적으로 저장된 값만 사용한다. 기록에 없으면 미입력으로 남겨 실행 전 확인한다.
+    if inputs["coating_cycles"] is None:
+        for si, step in enumerate(record.get("steps", [])):
+            if not re.search(r"spin|coat|회전|코팅", str(step.get("name", "")), re.I):
+                continue
+            for vi, variable in enumerate(step.get("variables", [])):
+                if not re.search(r"coating.*cycles?|cycles?.*coat|코팅.*횟수|도포.*횟수", str(variable.get("name", "")), re.I):
+                    continue
+                value = _number(variable.get("value"))
+                normalized = _normalize("coating_cycles", value, variable.get("unit") or "") if value is not None else None
+                if normalized is not None and normalized.is_integer() and 1 <= normalized <= 30:
+                    inputs["coating_cycles"] = int(normalized)
+                    path = f"steps[{si}].variables[{vi}].value"
+                    provenance["coating_cycles"] = {"source": path, "original_value": variable.get("value"), "unit": variable.get("unit"), "mapping": "saved_record_label_fallback"}
+                break
+            if inputs["coating_cycles"] is not None:
+                break
     inputs["spin_program"] = []
     for (step_index, stage_index), stage in sorted(spin_steps.items()):
         if "spin_rpm" in stage and "spin_duration_s" in stage:
@@ -283,6 +302,8 @@ def apply_gemma_coating_map(record: dict, mapping: dict, coating_cycles: int = 5
     for target in ["substrate_length_mm", "substrate_width_mm", "dispensed_volume_ml", "density_kg_m3", "dynamic_viscosity_pa_s", "nonvolatile_volume_fraction", "drying_temperature_c", "drying_duration_s", "drying_mass_transfer_m_s", "solid_molar_volume_m3_mol"]:
         if inputs.get(target) is None and not any(item.get("field") == target for item in missing):
             missing.append({"field": target, "why_needed": "실험 기록에서 해당 값과 단위를 찾지 못했습니다."})
+    if inputs["coating_cycles"] is None:
+        missing.append({"field": "coating_cycles", "why_needed": "코팅 횟수가 실험 기록에 없어 입력이 필요합니다."})
     if not inputs["spin_program"]:
         missing.append({"field": "spin_program", "why_needed": "RPM과 시간을 같은 단계에서 함께 확인할 수 있어야 회전막 계산을 실행할 수 있습니다."})
     else:
@@ -298,7 +319,7 @@ def apply_gemma_coating_map(record: dict, mapping: dict, coating_cycles: int = 5
                 missing.append({"field": "spin_program", "why_needed": f"{step.get('name')}에 기록된 모든 회전 속도·시간 구간을 연결하지 못했습니다."})
     if not inputs["solvents"]:
         missing.append({"field": "solvent_id", "why_needed": "저장 재료 중 용매 역할과 용매량을 확인할 수 없어 건조 모델의 용매 조성을 정하지 않았습니다."})
-    spin_fields = {"substrate_length_mm", "substrate_width_mm", "dispensed_volume_ml", "density_kg_m3", "dynamic_viscosity_pa_s", "spin_program"}
+    spin_fields = {"substrate_length_mm", "substrate_width_mm", "dispensed_volume_ml", "density_kg_m3", "dynamic_viscosity_pa_s", "spin_program", "coating_cycles"}
     drying_fields = {"nonvolatile_volume_fraction", "solid_molar_volume_m3_mol", "drying_temperature_c", "drying_duration_s", "drying_mass_transfer_m_s", "solvent_id"}
     spin_missing = [item for item in missing if item.get("field") in spin_fields]
     drying_missing = [item for item in missing if item.get("field") in drying_fields]

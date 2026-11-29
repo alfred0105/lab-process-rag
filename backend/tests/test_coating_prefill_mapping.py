@@ -80,10 +80,24 @@ def test_saved_recipe_maps_stages_and_reports_only_measured_input_gaps():
     dependencies = {item["field"]: item for item in result["dependency_plan"]}
     assert dependencies["substrate_length_mm"]["action_en"].startswith("Measure the substrate length")
     assert dependencies["drying_mass_transfer_m_s"]["auto_run"] is False
+    assert {"drying_duration_s", "solvent_id"}.isdisjoint({item["field"] for item in result["drying_missing_inputs"]})
     model_omitted_dry_time = {**_mapping(), "bindings": [item for item in _mapping()["bindings"] if item["target"] != "drying_duration_s"]}
     recovered = apply_gemma_coating_map(_user_recipe(), model_omitted_dry_time, coating_cycles=5)
     assert recovered["simulation_inputs"]["drying_duration_s"] == 300.0
     assert recovered["provenance"]["drying_duration_s"]["mapping"] == "saved_record_label_fallback"
+
+
+def test_prefill_never_invents_coating_cycle_count_and_recovers_only_labeled_saved_value():
+    result = apply_gemma_coating_map(_user_recipe(), _mapping())
+    assert result["simulation_inputs"]["coating_cycles"] is None
+    assert not result["will_run_spin_simulation"]
+    assert "coating_cycles" in {item["field"] for item in result["spin_missing_inputs"]}
+
+    recipe = _user_recipe()
+    recipe["steps"][0]["variables"].append({"name": "Coating cycles", "value": "5", "unit": "cycles"})
+    recovered = apply_gemma_coating_map(recipe, _mapping())
+    assert recovered["simulation_inputs"]["coating_cycles"] == 5
+    assert recovered["provenance"]["coating_cycles"]["mapping"] == "saved_record_label_fallback"
 
 
 def test_coating_mapper_uses_bounded_output_and_keeps_sources_in_server_record(monkeypatch):

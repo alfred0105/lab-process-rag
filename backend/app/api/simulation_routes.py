@@ -496,12 +496,12 @@ def coating_simulation_prefill(payload: dict, db: Session = Depends(get_db)):
     try:
         experiment_id = int(payload["experiment_id"])
     except (KeyError, TypeError, ValueError) as exc:
-        raise HTTPException(
-            400, "실험 기록 ID와 1~30회 코팅 횟수가 필요합니다."
-        ) from exc
-    coating_cycles = payload.get("coating_cycles", 5)
-    if (isinstance(coating_cycles, bool) or not isinstance(coating_cycles, int)
-            or not 1 <= coating_cycles <= 30):
+        raise HTTPException(400, "실험 기록 ID가 필요합니다.") from exc
+    coating_cycles = payload.get("coating_cycles")
+    if coating_cycles is not None and (
+        isinstance(coating_cycles, bool) or not isinstance(coating_cycles, int)
+        or not 1 <= coating_cycles <= 30
+    ):
         raise HTTPException(400, "코팅 횟수는 1~30회 정수로 입력해야 합니다.")
     experiment = exp_query(db).filter_by(id=experiment_id).first()
     if not experiment:

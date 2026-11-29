@@ -553,7 +553,7 @@ export default function MagneticHydrothermalLab({
     try {
       const result = await filmApi.prefill(
         run.id,
-        Number(coat.coating_cycles),
+        coat.coating_cycles.trim() ? Number(coat.coating_cycles) : undefined,
       );
       if (revision !== mappingRevision.current) return;
       applyPrefill(result, run);
@@ -695,13 +695,18 @@ export default function MagneticHydrothermalLab({
         "solid_molar_volume_m3_mol",
         "temperature_c",
         "mass_transfer_m_s",
+        "duration_s",
       ] as const;
-      const missingDry = dryRequired.filter(
+      const missingDry: string[] = dryRequired.filter(
         (key) =>
           !String(dry[key] ?? "").trim() ||
           !Number.isFinite(Number(dry[key])) ||
           Number(dry[key]) <= 0,
       );
+      if (!dry.solvent_id) missingDry.push("solvent_id");
+      if (dry.second_solvent_id && (!dry.solvent_fraction.trim() || !Number.isFinite(Number(dry.solvent_fraction)) || Number(dry.solvent_fraction) <= 0 || Number(dry.solvent_fraction) >= 1)) {
+        missingDry.push("solvent_fraction");
+      }
       if (missingDry.length) {
         stages.push({
           name: "용매 건조",
@@ -727,7 +732,7 @@ export default function MagneticHydrothermalLab({
               : [{ solvent_id: dry.solvent_id, volume_fraction: 1 }],
             temperature_c: Number(dry.temperature_c),
             mass_transfer_m_s: Number(dry.mass_transfer_m_s),
-            duration_s: Number(dry.duration_s) || 3600,
+            duration_s: Number(dry.duration_s),
           };
           const dryOutput = await filmApi.drying({
             wet_thickness_um: spinOutput.results.end_of_spin_wet_thickness_um,
@@ -748,14 +753,16 @@ export default function MagneticHydrothermalLab({
         }
       }
     }
-    if (!thermal.anneal_temperature_c.trim() || !thermal.hold_time_min.trim()) {
+    const missingThermal = [
+      ...(!thermal.anneal_temperature_c.trim() || !Number.isFinite(Number(thermal.anneal_temperature_c)) ? ["anneal_temperature_c"] : []),
+      ...(!thermal.ramp_rate_c_min.trim() || !Number.isFinite(Number(thermal.ramp_rate_c_min)) || Number(thermal.ramp_rate_c_min) < 0 ? ["ramp_rate_c_min"] : []),
+      ...(!thermal.hold_time_min.trim() || !Number.isFinite(Number(thermal.hold_time_min)) || Number(thermal.hold_time_min) <= 0 ? ["hold_time_min"] : []),
+    ];
+    if (missingThermal.length) {
       stages.push({
         name: "열처리 일정",
         status: "needs_input",
-        missing: [
-          ...(!thermal.anneal_temperature_c.trim() ? ["anneal_temperature_c"] : []),
-          ...(!thermal.hold_time_min.trim() ? ["hold_time_min"] : []),
-        ],
+        missing: missingThermal,
       });
     } else {
       try {
