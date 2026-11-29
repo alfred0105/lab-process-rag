@@ -23,17 +23,17 @@ _PATH_VARIABLE = re.compile(r"^steps\[(\d+)\]\.variables\[(\d+)\]\.(value|unit)$
 # automatic handoff. A theoretical estimate is never silently treated as a
 # measured property.
 _INPUT_DEPENDENCIES = {
-    "substrate_length_mm": ("measurement_required", None, "기판 길이를 직접 측정해야 합니다. 현재 기판 치수를 예측하는 모델은 없습니다."),
-    "substrate_width_mm": ("measurement_required", None, "기판 폭을 직접 측정해야 합니다. 현재 기판 치수를 예측하는 모델은 없습니다."),
-    "density_kg_m3": ("measurement_required", None, "혼합 용액 밀도 측정값이 필요합니다. 성분별 정보만으로 실제 전구체 용액 밀도를 확정하는 모델은 연결되지 않았습니다."),
-    "dynamic_viscosity_pa_s": ("measurement_required", None, "혼합 용액 점도 측정값이 필요합니다. 실제 조성의 점도를 신뢰성 있게 예측하는 모델은 연결되지 않았습니다."),
-    "nonvolatile_volume_fraction": ("model_candidate_not_substitutable", "stoichiometric_material_balance", "조성으로 이론적 산화물 수율은 계산할 수 있지만 실제 비휘발 부피분율과 같다고 볼 수 없어 자동 대체하지 않습니다."),
-    "spin_program": ("process_record_required", "gemma_record_mapper", "저장된 공정 기록에서 RPM과 시간을 찾지 못했습니다. 단계별 회전수와 시간을 기록해야 합니다."),
-    "drying_temperature_c": ("process_record_required", "gemma_record_mapper", "건조 온도를 공정 기록에서 찾지 못했습니다."),
-    "drying_duration_s": ("process_record_required", "gemma_record_mapper", "건조 시간을 공정 기록에서 찾지 못했습니다."),
-    "drying_mass_transfer_m_s": ("measurement_required", None, "건조기 기류·습도·기판 조건에 맞는 물질전달계수가 필요합니다. 자동 추정 모델은 아직 연결되지 않았습니다."),
-    "solid_molar_volume_m3_mol": ("material_property_required", "material_property_lookup", "건조 후 고체상과 밀도가 확인되어야 몰부피를 계산할 수 있습니다."),
-    "solvent_id": ("process_record_required", "gemma_record_mapper", "용매 종류와 양을 공정 기록에서 확인할 수 없습니다."),
+    "substrate_length_mm": ("measurement_required", None, "기판 길이를 직접 측정해야 합니다. 현재 기판 치수를 예측하는 모델은 없습니다.", "Measure the substrate length; no model currently predicts its dimensions."),
+    "substrate_width_mm": ("measurement_required", None, "기판 폭을 직접 측정해야 합니다. 현재 기판 치수를 예측하는 모델은 없습니다.", "Measure the substrate width; no model currently predicts its dimensions."),
+    "density_kg_m3": ("measurement_required", None, "혼합 용액 밀도 측정값이 필요합니다. 성분별 정보만으로 실제 전구체 용액 밀도를 확정하는 모델은 연결되지 않았습니다.", "Measure the mixed solution density; reagent properties alone cannot determine the precursor solution density."),
+    "dynamic_viscosity_pa_s": ("measurement_required", None, "혼합 용액 점도 측정값이 필요합니다. 실제 조성의 점도를 신뢰성 있게 예측하는 모델은 연결되지 않았습니다.", "Measure the mixed solution viscosity; no validated model predicts viscosity for this formulation."),
+    "nonvolatile_volume_fraction": ("model_candidate_not_substitutable", "stoichiometric_material_balance", "조성으로 이론적 산화물 수율은 계산할 수 있지만 실제 비휘발 부피분율과 같다고 볼 수 없어 자동 대체하지 않습니다.", "Enter or measure the nonvolatile volume fraction; theoretical oxide yield is not a substitute for this value."),
+    "spin_program": ("process_record_required", "gemma_record_mapper", "저장된 공정 기록에서 RPM과 시간을 찾지 못했습니다. 단계별 회전수와 시간을 기록해야 합니다.", "Record each spin stage's speed and duration in the saved process."),
+    "drying_temperature_c": ("process_record_required", "gemma_record_mapper", "건조 온도를 공정 기록에서 찾지 못했습니다.", "Record the drying temperature in the process."),
+    "drying_duration_s": ("process_record_required", "gemma_record_mapper", "건조 시간을 공정 기록에서 찾지 못했습니다.", "Record the drying duration in the process."),
+    "drying_mass_transfer_m_s": ("measurement_required", None, "건조기 기류·습도·기판 조건에 맞는 물질전달계수가 필요합니다. 자동 추정 모델은 아직 연결되지 않았습니다.", "Provide a mass-transfer coefficient appropriate to airflow, humidity, and substrate; no estimator is connected."),
+    "solid_molar_volume_m3_mol": ("material_property_required", "material_property_lookup", "건조 후 고체상과 밀도가 확인되어야 몰부피를 계산할 수 있습니다.", "Confirm the dried solid phase and density before deriving its molar volume."),
+    "solvent_id": ("process_record_required", "gemma_record_mapper", "용매 종류와 양을 공정 기록에서 확인할 수 없습니다.", "Record the solvent identity and amount in the process."),
 }
 
 
@@ -41,12 +41,12 @@ def _dependency_plan(missing: list[dict]) -> list[dict]:
     plan = []
     for item in missing:
         field = item.get("field", "")
-        status, model_id, action = _INPUT_DEPENDENCIES.get(
+        status, model_id, action, action_en = _INPUT_DEPENDENCIES.get(
             field,
-            ("measurement_required", None, "현재 기록에서 값을 찾지 못했고 이를 계산할 수 있는 연결 모델도 없습니다."),
+            ("measurement_required", None, "현재 기록에서 값을 찾지 못했고 이를 계산할 수 있는 연결 모델도 없습니다.", "The record has no value and no connected model can calculate it."),
         )
         plan.append({"field": field, "status": status, "model_id": model_id,
-                     "auto_run": False, "action": action})
+                     "auto_run": False, "action": action, "action_en": action_en})
     return plan
 
 

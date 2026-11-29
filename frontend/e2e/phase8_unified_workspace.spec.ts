@@ -50,3 +50,28 @@ test('method canvas shows saved run conditions in the inspector and highlights A
   await expect(page.locator('.method-archive-view')).toBeVisible();
   await expect(page.locator('.method-archive-view').getByText('Canvas test method', { exact: true })).toBeVisible();
 });
+
+test('simulation readiness localizes missing coating inputs in English', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('lab-process-language', 'en'));
+  await page.route('**/api/simulations/coating/prefill', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      record_code: 'E2E-COATING-001',
+      simulation_inputs: { coating_cycles: 5, spin_program: [], solvents: [] },
+      missing_inputs: [{ field: 'substrate_length_mm', why_needed: '기판 길이를 직접 측정해야 합니다.' }],
+      dependency_plan: [{ field: 'substrate_length_mm', action: '기판 길이를 직접 측정해야 합니다.', action_en: 'Measure the substrate length; no model currently predicts its dimensions.', auto_run: false }],
+      rejected_mappings: [],
+    }),
+  }));
+  await page.goto('/');
+  await page.getByRole('button', { name: /Playwright process canvas fixture/ }).click();
+  await page.locator('.app-workstation-sidebar .app-nav-item').filter({ hasText: 'Simulation' }).click();
+  const coatingSource = page.getByLabel('Select your synthesized material record as the coating source');
+  await coatingSource.selectOption({ label: 'E2E-COATING-001 · Synthetic coating source · 2026-01-04' });
+
+  await expect(page.getByText('Still needed before running')).toBeVisible();
+  await expect(page.getByText(/Substrate length — Measure the substrate length/)).toBeVisible();
+  await expect(page.getByText(/Next step: Measure the substrate length/)).toBeVisible();
+  await expect(page.getByText(/기판 길이를 직접 측정해야 합니다/)).toHaveCount(0);
+});

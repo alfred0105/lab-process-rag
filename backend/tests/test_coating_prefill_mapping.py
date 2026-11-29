@@ -71,6 +71,9 @@ def test_saved_recipe_maps_stages_and_reports_only_measured_input_gaps():
     assert result["will_run_drying_simulation"] is False
     assert {item["field"] for item in result["spin_missing_inputs"]} >= {"substrate_length_mm", "substrate_width_mm"}
     assert "nonvolatile_volume_fraction" in {item["field"] for item in result["drying_missing_inputs"]}
+    dependencies = {item["field"]: item for item in result["dependency_plan"]}
+    assert dependencies["substrate_length_mm"]["action_en"].startswith("Measure the substrate length")
+    assert dependencies["drying_mass_transfer_m_s"]["auto_run"] is False
 
 
 def test_coating_mapper_uses_bounded_output_and_keeps_sources_in_server_record(monkeypatch):

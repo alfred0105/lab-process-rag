@@ -56,7 +56,7 @@ import hashlib
 from datetime import date
 import pymupdf
 from app.db.database import SessionLocal, DATA_ROOT
-from app.db.models import ResearchTopic, Experiment, ExperimentMethod, MethodVersion, ProcessStep, ProcessVariable, MaterialAnalysisRun, Paper, EvidenceChunk, PaperSummary
+from app.db.models import ResearchTopic, Experiment, ExperimentMethod, MethodVersion, ProcessStep, ProcessVariable, ExperimentMaterial, MaterialAnalysisRun, Paper, EvidenceChunk, PaperSummary
 db=SessionLocal()
 topic=ResearchTopic(name="Playwright isolated synthetic topic",description="Disposable browser test data")
 db.add(topic);db.flush()
@@ -73,6 +73,13 @@ for code,name,speed in [("E2E-CANVAS-A","Canvas run A","300"),("E2E-CANVAS-B","C
     heating=ProcessStep(experiment_id=record.id,name="Heating",step_type="heating",order_index=1,description="Recorded process stage")
     db.add_all([mixing,heating]);db.flush()
     db.add_all([ProcessVariable(process_step_id=mixing.id,name="stir_speed",value=speed,unit="rpm",source_type="lab"),ProcessVariable(process_step_id=heating.id,name="temperature",value="80",unit="°C",source_type="lab")])
+coating=Experiment(code="E2E-COATING-001",name="Synthetic coating source",target="coating simulation UI",date=date(2026,1,4),duration_minutes=1,status="success",demo=False,topic_id=process_topic.id,notes="SYNTHETIC TEST ONLY")
+db.add(coating);db.flush()
+db.add_all([ExperimentMaterial(experiment_id=coating.id,name="ethanol",amount="20",unit="mL",role="solvent"),ExperimentMaterial(experiment_id=coating.id,name="zinc acetate dihydrate",amount="0.2223",unit="g",role="precursor")])
+spin=ProcessStep(experiment_id=coating.id,name="Spin coating",step_type="coating",order_index=0)
+dry=ProcessStep(experiment_id=coating.id,name="Drying",step_type="drying",order_index=1)
+db.add_all([spin,dry]);db.flush()
+db.add_all([ProcessVariable(process_step_id=spin.id,name="dispense volume",value="50",unit="μL",source_type="lab"),ProcessVariable(process_step_id=spin.id,name="stage 1 rpm",value="500",unit="rpm",source_type="lab"),ProcessVariable(process_step_id=spin.id,name="stage 1 duration",value="5",unit="s",source_type="lab"),ProcessVariable(process_step_id=dry.id,name="drying temperature",value="130",unit="°C",source_type="lab"),ProcessVariable(process_step_id=dry.id,name="drying duration",value="5",unit="min",source_type="lab")])
 exp=Experiment(code="E2E-XRD-001",name="Synthetic XRD browser flow",target="XRD workflow",date=date(2026,1,1),duration_minutes=1,status="success",demo=False,topic_id=topic.id,notes="SYNTHETIC TEST ONLY")
 db.add(exp);db.flush()
 content="10 1\n20 2\n30 15\n40 2\n50 1\n60 14\n70 1\n"
