@@ -162,6 +162,9 @@ def apply_gemma_coating_map(record: dict, mapping: dict, coating_cycles: int = 5
         path = binding.get("source_path")
         if isinstance(path, str) and path.startswith("$."):
             path = path[2:]
+        # Gemma may express array indexes as `.0`; canonicalize to the saved-record path syntax before lookup.
+        if isinstance(path, str):
+            path = re.sub(r"\.(\d+)(?=\.|$)", r"[\1]", path)
         if target not in _ALLOWED or target in {"coating_cycles"} or not isinstance(path, str):
             rejected.append({"target": target, "reason": "unsupported_target_or_source"}); continue
         try:

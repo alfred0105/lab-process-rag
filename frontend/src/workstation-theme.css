@@ -6,4 +6,25 @@
 .dark-workstation input,.dark-workstation select,.dark-workstation textarea{color:#30362f;background:#fffefa;border-color:#dcd8ce}.dark-workstation input::placeholder,.dark-workstation textarea::placeholder{color:#99988e}.dark-workstation .button.primary,.dark-workstation .button.primary.small{background:#627e65;border-color:#627e65;color:white}.dark-workstation .button.outline,.dark-workstation .language-toggle{color:#4c574d;background:#fffefa;border-color:#d8d5cb}.dark-workstation .button.primary:hover{background:#526e56}.dark-workstation .footer-note{color:#85877f}
 .workstation-canvas{background-color:#faf9f5!important;background-image:radial-gradient(#dcd8ce 1px,transparent 1px)!important}.workstation-canvas .react-flow__node-default{background:#fffefa;color:#30362f;border-color:#d9d5ca;box-shadow:0 2px 5px #40382012}.workstation-node-content>strong{color:#30362f}.workstation-node-content>small,.workstation-node-top{color:#77796f}.canvas-legend,.workstation-context-bar{background:#f4f2eb;border-color:var(--ws-border)}.workstation-context-bar select{background:#fffefa;color:#30362f;border-color:#d8d5cb}.inspector-heading,.inspector-tabs,.inspector-footer{border-color:var(--ws-border)}.inspector-tabs button{color:#6e7168}.inspector-tabs button[aria-selected=true]{color:#4e7054;border-color:#66816a}.inspector-value-row b,.inspector-info-row b{color:#333a33}.inspector-value-row span,.inspector-info-row span{color:#74786f}
 .related-tools-disclosure{margin:12px 0;border:1px solid var(--ws-border);border-radius:9px;background:#fffefa;padding:0 15px;color:#343a33}.related-tools-disclosure summary{padding:13px 2px;cursor:pointer;font-weight:700}.related-tools-disclosure summary small{display:block;margin:4px 0 0;color:#77796f;font-weight:400}.related-tools-disclosure[open]{padding-bottom:12px}
+/* 공정 작업공간은 기본 다크 테마의 캔버스 부품까지 같은 명도 체계로 덮어쓴다. */
+.dark-workstation .workstation-canvas-panel,.dark-workstation .workstation-inspector{background:var(--ws-surface);border-color:var(--ws-border);color:var(--ws-text)}
+.dark-workstation .canvas-toolbar,.dark-workstation .canvas-filter-row,.dark-workstation .canvas-legend{background:#f4f2eb;border-color:var(--ws-border)}
+.dark-workstation .canvas-toolbar h2,.dark-workstation .inspector-heading h2,.dark-workstation .comparison-summary>b{color:#30362f}
+.dark-workstation .canvas-toolbar p,.dark-workstation .inspector-heading p,.dark-workstation .canvas-legend small,.dark-workstation .comparison-mode-label{color:#72776e}
+.dark-workstation .canvas-actions label,.dark-workstation .canvas-filter-row label,.dark-workstation .inspector-section-label{color:#62685f}
+.dark-workstation .canvas-actions select,.dark-workstation .canvas-filter-row select,.dark-workstation .workstation-context-bar select{background:#fffefa;border-color:#d8d5cb;color:#30362f}
+.dark-workstation .workstation-secondary-button{background:#fffefa;border-color:#d8d5cb;color:#465148}
+.dark-workstation .workstation-secondary-button:hover{border-color:#66816a;color:#3f6247}
+.dark-workstation .workstation-canvas .react-flow__controls{border-color:#d8d5cb;background:#fffefa}
+.dark-workstation .workstation-canvas .react-flow__controls-button{border-color:#e4dfd4;background:#fffefa;fill:#495348}
+.dark-workstation .workstation-canvas .react-flow__controls-button:hover{background:#f0eee6}
+.dark-workstation .workstation-canvas .react-flow__minimap{border-color:#d8d5cb;background:#fffefa}
+.dark-workstation .workstation-canvas .react-flow__handle{border-color:#fffefa;background:#66816a}
+.dark-workstation .workstation-canvas .react-flow__edge-path{stroke:#82947d}
+.dark-workstation .workstation-node-conditions,.dark-workstation .workstation-node-analysis{border-color:#e7e3da;color:#596256}
+.dark-workstation .canvas-legend span{color:#555d53}
+.dark-workstation .canvas-empty{background:#f5f3edec;color:#30362f}
+.dark-workstation .canvas-empty span{color:#72776e}
+.dark-workstation .comparison-summary{border-color:var(--ws-border)}
+.dark-workstation .comparison-summary>span{border-color:#dedacf;color:#4f5a4e;background:#fffefa}
 @media(max-width:900px){.app-nav-item{min-height:42px}.app-nav-item span{display:none}.app-nav-item{justify-content:center}.app-nav-item:focus-visible::after{content:attr(title);position:absolute;left:76px;z-index:5;padding:6px 9px;background:#fffefa;border:1px solid var(--ws-border);border-radius:6px;color:#333}}

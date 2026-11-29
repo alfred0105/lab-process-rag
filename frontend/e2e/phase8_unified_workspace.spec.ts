@@ -27,6 +27,9 @@ test('method canvas shows saved run conditions in the inspector and highlights A
   await expect(page.getByLabel('공정 캔버스')).toBeVisible();
   await page.getByLabel('공정 방법 선택').selectOption({ label: 'Canvas test method' });
   await expect(page.locator('.react-flow__node-default')).toHaveCount(2);
+  await expect(page.locator('.workstation-canvas .react-flow__minimap')).toHaveCount(0);
+  await expect.poll(() => page.locator('.workstation-canvas-panel').evaluate(element => getComputedStyle(element).backgroundColor)).toBe('rgb(255, 254, 250)');
+  await expect.poll(() => page.locator('.workstation-canvas .react-flow__controls-button').first().evaluate(element => getComputedStyle(element).backgroundColor)).toBe('rgb(255, 254, 250)');
   await page.getByLabel('실험 기록 선택').selectOption({ label: 'E2E-CANVAS-A · Canvas run A · 2026-01-03' });
   await page.locator('.react-flow__node-default').first().click();
   await page.getByRole('tab', { name: '조건' }).click();
