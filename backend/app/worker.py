@@ -458,7 +458,7 @@ def _execute_node(node_id:int,worker_id:str,generation:int,lease:Lease):
                     validation=adapter.validate_outputs(output)
                     if not validation.get("valid"): raise ValueError(f"phreeqc_output_invalid:{validation.get('reason')}")
                     output={"result":output,"validation":validation}; result_type="simulation"
-        elif node.tool_id.startswith("coating."):
+        elif node.tool_id.startswith(("coating.","mixing.")):
             adapter=ProcessSimulationAdapter(node.tool_id)
             raw_inputs=dict(resolved_inputs.get("inputs",{}))
             if node.tool_id=="coating.solvent.matrix.v1":
@@ -522,7 +522,7 @@ def _execute_node(node_id:int,worker_id:str,generation:int,lease:Lease):
                 if not simulation or simulation.status!="completed": raise RuntimeError("cached_PHREEQC_result_disappeared")
                 _link_simulation_to_node(db,current,simulation,reused=True)
                 current.output_json["handoff_provenance"]=handoff
-        elif current.tool_id.startswith("coating."):
+        elif current.tool_id.startswith(("coating.","mixing.")):
             definition=ToolRegistry().get(current.tool_id)
             if not definition: raise ValueError("process_simulation_tool_not_registered")
             process_step_id=(current.input_json or {}).get("process_step_id")
@@ -548,6 +548,9 @@ def _execute_node(node_id:int,worker_id:str,generation:int,lease:Lease):
                 "coating.drying.solvent.v1":{"results.nominal_nonvolatile_thickness_um":("um","nominal nonvolatile film thickness"),
                     "results.estimated_drying_time_s":("s","estimated drying threshold time")},
                 "coating.thermal.profile.v1":{"results.total_cycle_min":("min","programmed thermal cycle duration")},
+                "mixing.magnetic_stir_bar.v1":{"results.bar_tip_speed_m_s":("m/s","magnetic bar tip speed"),
+                    "results.bar_length_reynolds_number":("1","bar-length Reynolds number"),
+                    "results.bar_length_froude_number":("1","bar-length Froude number")},
             }
             typed_outputs={}
             for path,(unit,meaning) in result_paths[current.tool_id].items():

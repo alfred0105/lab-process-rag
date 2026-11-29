@@ -24,6 +24,7 @@ def _plan_coating_process(inputs: dict, materials: list[dict] | None = None) -> 
     missing=[]
     spin_inputs=dict(spin)
     spin_dependencies=["validate_record"]
+    solvent_estimate_linked=False
     if inputs.get("use_recorded_solvent_estimate") is True:
         # 클라이언트가 보낸 수치나 추정 결과는 신뢰하지 않고, 저장된 재료에서 서버가 다시 계산한다.
         from app.services.simulation.solution_properties import estimate_solvent_matrix_properties
@@ -40,6 +41,7 @@ def _plan_coating_process(inputs: dict, materials: list[dict] | None = None) -> 
                 path="properties."+key
                 spin_inputs[key]={"$ref":{"node":"solvent_properties","path":path,"unit":unit,"meaning":meaning}}
             spin_dependencies=["validate_record","solvent_properties"]
+            solvent_estimate_linked=True
         else:
             missing.append("저장된 재료로 재계산한 용액 물성이 화면의 자동 추정값과 일치하지 않아 연결을 보류했습니다.")
     nodes.append({"key":"spin_coating","tool_id":"coating.spin.ebp.v1","depends_on":spin_dependencies,
@@ -75,7 +77,27 @@ def _plan_coating_process(inputs: dict, materials: list[dict] | None = None) -> 
                 previous_stage="film_drying" if any(node["key"]=="film_drying" for node in nodes) else "spin_coating"
                 nodes.append({"key":"thermal_profile","tool_id":"coating.thermal.profile.v1","depends_on":[previous_stage],
                     "inputs":{"inputs":thermal,"process_step_id":process_steps.get("thermal")}})
-    reasons=["저장된 실험 재료를 이용한 용액 물성 추정은 추정 출처와 한계를 보존해 코팅 모델로 전달하고, 습윤막 출력은 건조 모델로 전달합니다."]
+
+    stir_bar=inputs.get("stir_bar")
+    if stir_bar is not None:
+        try:
+            ProcessSimulationAdapter("mixing.magnetic_stir_bar.v1").validate_inputs(stir_bar)
+        except (TypeError,ValueError) as exc:
+            missing.append(f"마그네틱 교반 지표 입력 확인: {exc}")
+        else:
+            stir_inputs=dict(stir_bar)
+            stir_dependencies=["validate_record"]
+            if solvent_estimate_linked:
+                for key,source_key,unit,meaning in (
+                    ("liquid_density_kg_m3","density_kg_m3","kg/m3","screening solvent matrix density"),
+                    ("dynamic_viscosity_pa_s","dynamic_viscosity_pa_s","Pa·s","screening solvent matrix dynamic viscosity")):
+                    stir_inputs[key]={"$ref":{"node":"solvent_properties","path":"properties."+source_key,
+                        "unit":unit,"meaning":meaning}}
+                stir_dependencies.append("solvent_properties")
+            nodes.append({"key":"magnetic_stir_bar","tool_id":"mixing.magnetic_stir_bar.v1",
+                "depends_on":stir_dependencies,
+                "inputs":{"inputs":stir_inputs,"process_step_id":process_steps.get("stirring")}})
+    reasons=["저장 재료의 용액 물성 추정값은 출처와 한계를 보존해 요청한 코팅 및 마그네틱바 지표 계산에 전달합니다. 스핀 종료 습윤막은 건조 모델로 전달합니다."]
     if missing: reasons.append("값이 없는 후속 단계는 보류하고 실행 가능한 공정 단계만 계획했습니다.")
     return nodes,missing,reasons
 

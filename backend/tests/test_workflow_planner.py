@@ -154,3 +154,30 @@ def test_recorded_solvent_estimate_becomes_a_typed_upstream_simulation():
         simulation_inputs={"spin":{**spin,"density_kg_m3":spin["density_kg_m3"]+1},"use_recorded_solvent_estimate":True})
     assert not any(node["tool_id"]=="coating.solvent.matrix.v1" for node in changed["nodes"])
     assert any("일치하지 않아 연결을 보류" in item for item in changed["missing_inputs"])
+
+
+def test_recorded_solvent_estimate_can_feed_magnetic_stir_bar_without_guessing_geometry():
+    from app.services.simulation.solution_properties import estimate_solvent_matrix_properties
+
+    materials=[{"name":"Ethanol","amount":"20","unit":"mL","role":"solvent"},
+        {"name":"MEA","amount":"36","unit":"μL","role":"stabilizer"},
+        {"name":"Zinc acetate dihydrate","amount":"0.2223","unit":"g","role":"precursor"}]
+    estimate=estimate_solvent_matrix_properties(materials)
+    spin={"substrate_length_mm":25,"substrate_width_mm":25,"dispensed_volume_ml":0.05,
+        "density_kg_m3":estimate["density_kg_m3"],"dynamic_viscosity_pa_s":estimate["dynamic_viscosity_pa_s"],
+        "coating_cycles":5,"spin_program":[{"rpm":500,"duration_s":5},{"rpm":3000,"duration_s":30}]}
+    stir_bar={"bar_length_mm":25,"bar_diameter_mm":8,"rpm":500,
+        "liquid_density_kg_m3":estimate["density_kg_m3"],"dynamic_viscosity_pa_s":estimate["dynamic_viscosity_pa_s"]}
+    plan=plan_workflow(goal="spin coating and stir-bar descriptors",record={**_record(),"materials":materials},analysis_runs=[],
+        simulation_inputs={"spin":spin,"stir_bar":stir_bar,"use_recorded_solvent_estimate":True})
+    stir=next(node for node in plan["nodes"] if node["tool_id"]=="mixing.magnetic_stir_bar.v1")
+    assert stir["depends_on"]==["validate_record","solvent_properties"]
+    assert stir["inputs"]["inputs"]["liquid_density_kg_m3"]["$ref"]=={
+        "node":"solvent_properties","path":"properties.density_kg_m3","unit":"kg/m3",
+        "meaning":"screening solvent matrix density"}
+    assert stir["inputs"]["inputs"]["dynamic_viscosity_pa_s"]["$ref"]["node"]=="solvent_properties"
+
+    # 기록된 바 치수나 RPM이 없으면 생성된 stir-bar 단계에 임의값을 채우지 않는다.
+    no_bar=plan_workflow(goal="spin coating",record={**_record(),"materials":materials},analysis_runs=[],
+        simulation_inputs={"spin":spin,"use_recorded_solvent_estimate":True})
+    assert not any(node["tool_id"]=="mixing.magnetic_stir_bar.v1" for node in no_bar["nodes"])

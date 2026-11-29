@@ -628,6 +628,7 @@ export default function MagneticHydrothermalLab({
         spin:sourceRun.steps.find(step=>/spin|coat|회전|코팅/i.test(step.name))?.id??null,
         drying:sourceRun.steps.find(step=>/dry|건조/i.test(step.name))?.id??null,
         thermal:sourceRun.steps.find(step=>/anneal|heat|thermal|열처리|가열/i.test(step.name))?.id??null,
+        stirring:sourceRun.steps.find(step=>/stir|mix|교반|혼합/i.test(step.name))?.id??null,
       };
       const dryingDraft=dryingTouched?{
         solids_volume_fraction:dry.solids_volume_fraction.trim()?Number(dry.solids_volume_fraction):undefined,
@@ -649,8 +650,23 @@ export default function MagneticHydrothermalLab({
       const keepRecordedEstimate=Boolean(estimatedProperties
         && Math.abs(Number(coat.density_kg_m3)-estimatedProperties.density_kg_m3)<1e-8
         && Math.abs(Number(coat.dynamic_viscosity_pa_s)-estimatedProperties.dynamic_viscosity_pa_s)<1e-12);
+      // 기록된 바 길이·지름·RPM만으로 지표를 만들고, 물성이 비어 있을 때에만
+      // 같은 저장 재료에서 재계산되는 screening 물성을 typed DAG handoff로 받는다.
+      const barHasGeometryAndSpeed=[bar.bar_length_mm,bar.bar_diameter_mm,bar.rpm].every(value=>
+        value.trim()&&Number.isFinite(Number(value))&&Number(value)>0);
+      const recordedBarDensity=bar.liquid_density_kg_m3.trim()?Number(bar.liquid_density_kg_m3):undefined;
+      const recordedBarViscosity=bar.dynamic_viscosity_pa_s.trim()?Number(bar.dynamic_viscosity_pa_s):undefined;
+      const estimateBarProperties=keepRecordedEstimate&&!recordedBarDensity&&!recordedBarViscosity;
+      const stirBarDraft=barHasGeometryAndSpeed&&(estimateBarProperties||(recordedBarDensity&&recordedBarViscosity))?{
+        bar_length_mm:Number(bar.bar_length_mm),bar_diameter_mm:Number(bar.bar_diameter_mm),rpm:Number(bar.rpm),
+        liquid_density_kg_m3:recordedBarDensity??Number(estimatedProperties?.density_kg_m3),
+        dynamic_viscosity_pa_s:recordedBarViscosity??Number(estimatedProperties?.dynamic_viscosity_pa_s),
+        ...(bar.liquid_volume_ml.trim()?{liquid_volume_ml:Number(bar.liquid_volume_ml)}:{}),
+        ...(bar.beaker_inner_diameter_mm.trim()?{beaker_inner_diameter_mm:Number(bar.beaker_inner_diameter_mm)}:{}),
+        ...(bar.bottom_clearance_mm.trim()?{bottom_clearance_mm:Number(bar.bottom_clearance_mm)}:{}),
+      }:undefined;
       const planning={topic_id:sourceRun.topic_id,experiment_id:sourceRun.id,goal:"spin coating process simulation and film drying",
-        simulation_inputs:{spin:spinInputs,...(keepRecordedEstimate?{use_recorded_solvent_estimate:true}:{}),...(dryingDraft?{drying:dryingDraft}:{}),...(thermalDraft?{thermal:thermalDraft}:{}),process_step_ids:processStepIds}};
+        simulation_inputs:{spin:spinInputs,...(keepRecordedEstimate?{use_recorded_solvent_estimate:true}:{}),...(dryingDraft?{drying:dryingDraft}:{}),...(thermalDraft?{thermal:thermalDraft}:{}),...(stirBarDraft?{stir_bar:stirBarDraft}:{}),process_step_ids:processStepIds}};
       try {
         const preview=await planWorkflow(planning);
         if ("workflow" in preview) throw new Error("계획 미리보기 응답 형식이 올바르지 않습니다.");
@@ -661,8 +677,8 @@ export default function MagneticHydrothermalLab({
         const queued=await planWorkflow({...planning,enqueue:true});
         if (!("workflow" in queued) || !queued.workflow) throw new Error("DAG 작업을 대기열에 넣지 못했습니다.");
         let workflow=queued.workflow;
-        stages.push(...workflow.nodes.filter(node=>node.tool_id.startsWith("coating.")).map(node=>({
-          name:node.tool_id==="coating.solvent.matrix.v1"?t("Estimated solvent density and viscosity"):node.tool_id==="coating.spin.ebp.v1"?t("Spin coating"):node.tool_id==="coating.drying.solvent.v1"?t("Drying"):t("Thermal profile"),
+        stages.push(...workflow.nodes.filter(node=>node.tool_id.startsWith("coating.")||node.tool_id==="mixing.magnetic_stir_bar.v1").map(node=>({
+          name:node.tool_id==="coating.solvent.matrix.v1"?t("Estimated solvent density and viscosity"):node.tool_id==="coating.spin.ebp.v1"?t("Spin coating"):node.tool_id==="coating.drying.solvent.v1"?t("Drying"):node.tool_id==="mixing.magnetic_stir_bar.v1"?t("Magnetic stir-bar characterization"):t("Thermal profile"),
           status:"waiting",
         })));
         setCoatingWorkflow([...stages]);
@@ -692,8 +708,12 @@ export default function MagneticHydrothermalLab({
             const viscosity=result.properties?.dynamic_viscosity_pa_s;
             stages.push({name:t("Estimated solvent density and viscosity"),status:node.status==="COMPLETED"?"completed":"blocked",
               result:node.status==="COMPLETED"?`${density.toPrecision(4)} kg/m³ · ${(viscosity*1000).toPrecision(4)} mPa·s · ${t("Screening estimate")}`:node.error});
-          } else if (node.tool_id.startsWith("coating.")) {
-            const name=node.tool_id==="coating.solvent.matrix.v1"?t("Estimated solvent density and viscosity"):node.tool_id==="coating.spin.ebp.v1"?t("Spin coating"):node.tool_id==="coating.drying.solvent.v1"?t("Drying"):t("Thermal profile");
+          } else if (node.tool_id==="mixing.magnetic_stir_bar.v1"&&result) {
+            const values=result.results??{};
+            stages.push({name:t("Magnetic stir-bar characterization"),status:node.status==="COMPLETED"?"completed":"blocked",
+              result:node.status==="COMPLETED"?`${Number(values.bar_tip_speed_m_s).toPrecision(4)} m/s · Re ${Number(values.bar_length_reynolds_number).toPrecision(4)} · Fr ${Number(values.bar_length_froude_number).toPrecision(4)}`:node.error});
+          } else if (node.tool_id.startsWith("coating.")||node.tool_id==="mixing.magnetic_stir_bar.v1") {
+            const name=node.tool_id==="coating.solvent.matrix.v1"?t("Estimated solvent density and viscosity"):node.tool_id==="coating.spin.ebp.v1"?t("Spin coating"):node.tool_id==="coating.drying.solvent.v1"?t("Drying"):node.tool_id==="mixing.magnetic_stir_bar.v1"?t("Magnetic stir-bar characterization"):t("Thermal profile");
             stages.push({name,status:["QUEUED","RUNNING","WAITING_FOR_CACHE"].includes(node.status)?"waiting":"blocked",reason:node.error||undefined});
           }
         }
