@@ -435,6 +435,8 @@ export default function MagneticHydrothermalLab({
     setCoatingWorkflow([]);
     const stages: any[] = [];
     let spinOutput: any = null;
+    let dryingInputs: Record<string, unknown> | undefined;
+    let thermalInputs: Record<string, unknown> | undefined;
     const spinRequired = [
       "substrate_length_mm",
       "substrate_width_mm",
@@ -529,8 +531,7 @@ export default function MagneticHydrothermalLab({
         });
       } else {
         try {
-          const dryOutput = await filmApi.drying({
-            wet_thickness_um: spinOutput.results.end_of_spin_wet_thickness_um,
+          dryingInputs = {
             solids_volume_fraction: Number(dry.solids_volume_fraction),
             solid_molar_volume_m3_mol: Number(dry.solid_molar_volume_m3_mol),
             solvents: dry.second_solvent_id
@@ -548,7 +549,11 @@ export default function MagneticHydrothermalLab({
             temperature_c: Number(dry.temperature_c),
             mass_transfer_m_s: Number(dry.mass_transfer_m_s),
             duration_s: Number(dry.duration_s) || 3600,
-          });
+          };
+          const dryOutput = await filmApi.drying({
+            wet_thickness_um: spinOutput.results.end_of_spin_wet_thickness_um,
+            ...dryingInputs,
+          } as any);
           setDryResult(dryOutput);
           stages.push({
             name: "용매 건조",
@@ -584,7 +589,7 @@ export default function MagneticHydrothermalLab({
             ? Number(dry.duration_s) / 60
             : thermal.hold_time_min),
       );
-      const heat = await filmApi.thermalCycle({
+      thermalInputs = {
         ambient_temperature_c: Number(thermal.ambient_temperature_c),
         anneal_temperature_c: heatTemp,
         ramp_rate_c_min: Number(thermal.ramp_rate_c_min),
@@ -592,7 +597,8 @@ export default function MagneticHydrothermalLab({
         ...(thermal.cooling_rate_c_min
           ? { cooling_rate_c_min: Number(thermal.cooling_rate_c_min) }
           : {}),
-      });
+      };
+      const heat = await filmApi.thermalCycle(thermalInputs as any);
       setThermalResult(heat);
       stages.push({
         name: "열처리 일정",
@@ -605,6 +611,43 @@ export default function MagneticHydrothermalLab({
         status: "blocked",
         reason: e instanceof Error ? e.message : String(e),
       });
+    }
+    // 저장 결과는 클라이언트 미리보기 값을 신뢰하지 않고 서버가 같은 입력으로 다시 계산한다.
+    if (sourceRun && spinOutput) {
+      try {
+        const saved = await filmApi.saveRun(sourceRun.id, {
+          property_estimate: prefillResult?.property_estimate ?? null,
+          chemistry_estimate: prefillResult?.chemistry_estimate ?? null,
+          spin: {
+            substrate_length_mm: Number(coat.substrate_length_mm),
+            substrate_width_mm: Number(coat.substrate_width_mm),
+            dispensed_volume_ml: Number(coat.dispensed_volume_ml),
+            density_kg_m3: Number(coat.density_kg_m3),
+            dynamic_viscosity_pa_s: Number(coat.dynamic_viscosity_pa_s),
+            nonvolatile_volume_fraction: coat.nonvolatile_volume_fraction.trim()
+              ? Number(coat.nonvolatile_volume_fraction)
+              : undefined,
+            coating_cycles: Number(coat.coating_cycles) || 5,
+            spin_program: spinStages.map((stage) => ({
+              rpm: Number(stage.rpm),
+              duration_s: Number(stage.duration_s),
+            })),
+          },
+          ...(dryingInputs ? { drying: dryingInputs } : {}),
+          ...(thermalInputs ? { thermal: thermalInputs } : {}),
+        });
+        stages.push({
+          name: "연구 주제 기록 저장",
+          status: "completed",
+          result: `시뮬레이션 #${saved.id}`,
+        });
+      } catch (e) {
+        stages.push({
+          name: "연구 주제 기록 저장",
+          status: "blocked",
+          reason: e instanceof Error ? e.message : String(e),
+        });
+      }
     }
     setCoatingWorkflow(stages);
     setBusy("");

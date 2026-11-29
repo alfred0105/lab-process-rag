@@ -2,7 +2,13 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
 
+from app.db.database import Base, get_db
+from app.db.models import Experiment, ResearchTopic
+from app.main import app
 from app.services.llm import AISettings, LLMUnavailable, OllamaProvider
 from app.services.simulation.coating_prefill import apply_gemma_coating_map
 
@@ -111,3 +117,63 @@ def test_coating_mapper_rejects_a_truncated_model_response(monkeypatch):
 
     with pytest.raises(LLMUnavailable, match="truncated"):
         provider.map_coating_inputs(_user_recipe())
+
+
+def test_coating_simulation_workflow_is_recomputed_and_saved_for_topic_analysis(tmp_path):
+    engine = create_engine(f"sqlite:///{tmp_path / 'coating-run.db'}", connect_args={"check_same_thread": False})
+    sessions = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+    Base.metadata.create_all(bind=engine)
+
+    def get_test_db():
+        session = sessions()
+        try:
+            yield session
+        finally:
+            session.close()
+
+    app.dependency_overrides[get_db] = get_test_db
+    try:
+        db = sessions()
+        topic = ResearchTopic(name="Coating persistence test", description="")
+        db.add(topic)
+        db.flush()
+        experiment = Experiment(topic_id=topic.id, code="EXP-COAT-SAVE", name="Coating run", target="film", status="completed")
+        db.add(experiment)
+        db.commit()
+        topic_id = topic.id
+        experiment_id = experiment.id
+        db.close()
+
+        with TestClient(app) as client:
+            response = client.post("/api/simulations/coating/runs", json={
+                "experiment_id": experiment_id,
+                "inputs": {
+                    "property_estimate": {"model_id": "screening-test", "status": "SCREENING_ESTIMATE_SOLUTE_EXCLUDED"},
+                    "spin": {
+                        "substrate_length_mm": 25,
+                        "substrate_width_mm": 25,
+                        "dispensed_volume_ml": 0.05,
+                        "density_kg_m3": 900,
+                        "dynamic_viscosity_pa_s": 0.002,
+                        "coating_cycles": 5,
+                        "spin_program": [{"rpm": 500, "duration_s": 5}, {"rpm": 3000, "duration_s": 30}],
+                    },
+                    "thermal": {"ambient_temperature_c": 25, "anneal_temperature_c": 130, "ramp_rate_c_min": 0, "hold_time_min": 5},
+                },
+            })
+            assert response.status_code == 201, response.text
+            saved = response.json()
+            assert saved["status"] == "completed"
+            assert saved["model_id"] == "coating.process-chain.v1"
+            assert saved["results"]["source_type"] == "SIMULATION"
+            assert saved["results"]["input_property_estimate"]["status"] == "SCREENING_ESTIMATE_SOLUTE_EXCLUDED"
+            assert [stage["tool_id"] for stage in saved["results"]["stages"]] == [
+                "coating.spin.ebp.v1", "coating.thermal.profile.v1",
+            ]
+            history = client.get(f"/api/analysis/simulation-runs?topic_id={topic_id}")
+            assert history.status_code == 200
+            assert history.json()[0]["id"] == saved["id"]
+            assert history.json()[0]["experiment_id"] == experiment_id
+    finally:
+        app.dependency_overrides.clear()
+        engine.dispose()

@@ -403,6 +403,75 @@ def spin_coating_estimate(payload: dict, db: Session = Depends(get_db)):
         raise HTTPException(400, str(exc))
 
 
+@router.post("/simulations/coating/runs", status_code=201)
+def save_coating_simulation_run(payload: dict, db: Session = Depends(get_db)):
+    """화면 미리보기는 저장하지 않고, 서버 재계산 결과를 실제 실험에 연결한다."""
+    try:
+        experiment_id = int(payload["experiment_id"])
+        experiment = exp_query(db).filter_by(id=experiment_id).first()
+        if not experiment:
+            raise HTTPException(404, "Experiment not found")
+        if experiment.demo or experiment.status in {"planned", "reference"}:
+            raise HTTPException(422, "Coating simulation history requires a real experiment record")
+
+        submitted = payload.get("inputs")
+        if not isinstance(submitted, dict):
+            raise HTTPException(400, "Simulation inputs are required")
+        spin = submitted.get("spin")
+        if not isinstance(spin, dict):
+            raise HTTPException(400, "Spin-coating inputs are required")
+        spin = {
+            **spin,
+            "source_experiment_id": experiment.id,
+            "coating_material": f"{experiment.name} · {', '.join(item.name for item in experiment.materials)}",
+        }
+        spin_result = estimate_spin_coated_film(**spin)
+        stages = [{"tool_id": "coating.spin.ebp.v1", "status": "COMPLETED", "result": spin_result}]
+
+        drying = submitted.get("drying")
+        if drying:
+            if not isinstance(drying, dict):
+                raise HTTPException(400, "Drying inputs must be an object")
+            drying_result = simulate_film_drying(
+                **{**drying, "wet_thickness_um": spin_result["results"]["end_of_spin_wet_thickness_um"]}
+            )
+            stages.append({"tool_id": "coating.drying.solvent.v1", "status": "COMPLETED", "result": drying_result})
+
+        thermal = submitted.get("thermal")
+        if thermal:
+            if not isinstance(thermal, dict):
+                raise HTTPException(400, "Thermal-cycle inputs must be an object")
+            thermal_result = simulate_thermal_cycle(**thermal)
+            stages.append({"tool_id": "coating.thermal.profile.v1", "status": "COMPLETED", "result": thermal_result})
+
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        run = SimulationRun(
+            experiment_id=experiment.id,
+            model_id="coating.process-chain.v1",
+            status="completed",
+            input_json={"workflow": "spin_to_dry_to_thermal", "inputs": submitted, "source_experiment_id": experiment.id},
+            result_json={
+                "source_type": "SIMULATION",
+                "stages": stages,
+                "input_property_estimate": submitted.get("property_estimate"),
+                "input_chemistry_estimate": submitted.get("chemistry_estimate"),
+            },
+            started_at=now,
+            finished_at=now,
+            log_text="Deterministic coating models re-executed and saved for topic-level integrated analysis.",
+        )
+        db.add(run)
+        db.commit()
+        db.refresh(run)
+        return _simulation_run_payload(run)
+    except HTTPException:
+        db.rollback()
+        raise
+    except (TypeError, ValueError, KeyError) as exc:
+        db.rollback()
+        raise HTTPException(400, str(exc)) from exc
+
+
 @router.post("/simulations/coating/prefill")
 def coating_simulation_prefill(payload: dict, db: Session = Depends(get_db)):
     try:

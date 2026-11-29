@@ -45,6 +45,7 @@ export const listTopicSimulationRuns=(topicId:number)=>req<TopicSimulationRun[]>
 
 export const filmApi={
   prefill:(experiment_id:number,coating_cycles:number)=>req<any>('/simulations/coating/prefill',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({experiment_id,coating_cycles})}),
+  saveRun:(experiment_id:number,inputs:{spin:Record<string,unknown>;drying?:Record<string,unknown>;thermal?:Record<string,unknown>;property_estimate?:Record<string,unknown>|null;chemistry_estimate?:Record<string,unknown>|null})=>req<any>('/simulations/coating/runs',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({experiment_id,inputs})}),
   solvents:()=>req<{solvents:{id:string;name:string;rho_kg_m3:number;mw_g_mol:number;range_k:number[];source:string;url:string}[]}>('/simulations/coating/solvents'),
   drying:(body:{wet_thickness_um:number;solids_volume_fraction:number;solid_molar_volume_m3_mol:number;solvents:{solvent_id:string;volume_fraction:number}[];temperature_c:number;mass_transfer_m_s:number;duration_s?:number})=>req<any>('/simulations/coating/drying',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}),
   thermalCycle:(body:{ambient_temperature_c:number;anneal_temperature_c:number;ramp_rate_c_min:number;hold_time_min:number;cooling_rate_c_min?:number;activation_energy_kj_mol?:number;pre_exponential_s_inv?:number})=>req<any>('/simulations/coating/thermal-cycle',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)})
