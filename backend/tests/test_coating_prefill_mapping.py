@@ -116,6 +116,8 @@ def test_coating_mapper_uses_bounded_output_and_keeps_sources_in_server_record(m
     provider.map_coating_inputs(_user_recipe())
 
     assert 384 <= captured["options"]["num_predict"] <= 768
+    assert "deterministically recovers named spin RPM/duration pairs" in captured["messages"][0]["content"]
+    assert "Do not return bindings for those fields" in captured["messages"][0]["content"]
     assert all("value" not in binding for binding in json.loads(json_text)["bindings"])
 
 
