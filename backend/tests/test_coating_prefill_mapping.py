@@ -7,7 +7,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.db.database import Base, get_db
-from app.db.models import Experiment, ResearchTopic
+from app.db.models import Experiment, ProcessStep, ResearchTopic
 from app.main import app
 from app.services.llm import AISettings, LLMUnavailable, OllamaProvider
 from app.services.simulation.coating_prefill import apply_gemma_coating_map
@@ -139,9 +139,20 @@ def test_coating_simulation_workflow_is_recomputed_and_saved_for_topic_analysis(
         db.flush()
         experiment = Experiment(topic_id=topic.id, code="EXP-COAT-SAVE", name="Coating run", target="film", status="completed")
         db.add(experiment)
+        db.flush()
+        spin_step = ProcessStep(experiment_id=experiment.id, name="Spin coating", step_type="coating", order_index=1)
+        db.add(spin_step)
         db.commit()
         topic_id = topic.id
         experiment_id = experiment.id
+        spin_step_id = spin_step.id
+        foreign_experiment = Experiment(topic_id=topic.id, code="EXP-COAT-FOREIGN", name="Different run", target="film", status="completed")
+        db.add(foreign_experiment)
+        db.flush()
+        foreign_step = ProcessStep(experiment_id=foreign_experiment.id, name="Spin coating", step_type="coating", order_index=1)
+        db.add(foreign_step)
+        db.commit()
+        foreign_step_id = foreign_step.id
         db.close()
 
         with TestClient(app) as client:
@@ -149,6 +160,7 @@ def test_coating_simulation_workflow_is_recomputed_and_saved_for_topic_analysis(
                 "experiment_id": experiment_id,
                 "inputs": {
                     "property_estimate": {"model_id": "screening-test", "status": "SCREENING_ESTIMATE_SOLUTE_EXCLUDED"},
+                    "process_step_ids": {"spin": spin_step_id},
                     "spin": {
                         "substrate_length_mm": 25,
                         "substrate_width_mm": 25,
@@ -165,15 +177,32 @@ def test_coating_simulation_workflow_is_recomputed_and_saved_for_topic_analysis(
             saved = response.json()
             assert saved["status"] == "completed"
             assert saved["model_id"] == "coating.process-chain.v1"
+            assert saved["process_step_id"] == spin_step_id
             assert saved["results"]["source_type"] == "SIMULATION"
             assert saved["results"]["input_property_estimate"]["status"] == "SCREENING_ESTIMATE_SOLUTE_EXCLUDED"
             assert [stage["tool_id"] for stage in saved["results"]["stages"]] == [
                 "coating.spin.ebp.v1", "coating.thermal.profile.v1",
             ]
+            assert saved["results"]["stages"][0]["process_step_id"] == spin_step_id
             history = client.get(f"/api/analysis/simulation-runs?topic_id={topic_id}")
             assert history.status_code == 200
             assert history.json()[0]["id"] == saved["id"]
             assert history.json()[0]["experiment_id"] == experiment_id
+            mismatched = client.post("/api/simulations/coating/runs", json={
+                "experiment_id": experiment_id,
+                "inputs": {
+                    "process_step_ids": {"spin": foreign_step_id},
+                    "spin": {
+                        "substrate_length_mm": 25,
+                        "substrate_width_mm": 25,
+                        "dispensed_volume_ml": 0.05,
+                        "density_kg_m3": 900,
+                        "dynamic_viscosity_pa_s": 0.002,
+                        "spin_program": [{"rpm": 500, "duration_s": 5}],
+                    },
+                },
+            })
+            assert mismatched.status_code == 422
     finally:
         app.dependency_overrides.clear()
         engine.dispose()

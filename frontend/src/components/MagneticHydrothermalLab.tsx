@@ -618,6 +618,11 @@ export default function MagneticHydrothermalLab({
         const saved = await filmApi.saveRun(sourceRun.id, {
           property_estimate: prefillResult?.property_estimate ?? null,
           chemistry_estimate: prefillResult?.chemistry_estimate ?? null,
+          process_step_ids: {
+            spin: sourceRun.steps.find((step) => /spin|coat|회전|코팅/i.test(step.name))?.id ?? null,
+            drying: sourceRun.steps.find((step) => /dry|건조/i.test(step.name))?.id ?? null,
+            thermal: sourceRun.steps.find((step) => /anneal|heat|thermal|열처리|가열/i.test(step.name))?.id ?? null,
+          },
           spin: {
             substrate_length_mm: Number(coat.substrate_length_mm),
             substrate_width_mm: Number(coat.substrate_width_mm),

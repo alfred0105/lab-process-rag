@@ -417,6 +417,21 @@ def save_coating_simulation_run(payload: dict, db: Session = Depends(get_db)):
         submitted = payload.get("inputs")
         if not isinstance(submitted, dict):
             raise HTTPException(400, "Simulation inputs are required")
+        requested_steps = submitted.get("process_step_ids") or {}
+        valid_step_ids = {step.id for step in experiment.steps}
+        stage_step_ids = {}
+        if not isinstance(requested_steps, dict) or set(requested_steps) - {"spin", "drying", "thermal"}:
+            raise HTTPException(400, "Process-step links must use spin, drying, or thermal keys")
+        for stage_name, step_id in requested_steps.items():
+            if step_id is None:
+                continue
+            try:
+                parsed_step_id = int(step_id)
+            except (TypeError, ValueError) as exc:
+                raise HTTPException(400, "Process-step link must be an integer") from exc
+            if parsed_step_id not in valid_step_ids:
+                raise HTTPException(422, "Process-step link must belong to the selected experiment")
+            stage_step_ids[stage_name] = parsed_step_id
         spin = submitted.get("spin")
         if not isinstance(spin, dict):
             raise HTTPException(400, "Spin-coating inputs are required")
@@ -426,7 +441,8 @@ def save_coating_simulation_run(payload: dict, db: Session = Depends(get_db)):
             "coating_material": f"{experiment.name} · {', '.join(item.name for item in experiment.materials)}",
         }
         spin_result = estimate_spin_coated_film(**spin)
-        stages = [{"tool_id": "coating.spin.ebp.v1", "status": "COMPLETED", "result": spin_result}]
+        stages = [{"tool_id": "coating.spin.ebp.v1", "status": "COMPLETED",
+                   "process_step_id": stage_step_ids.get("spin"), "result": spin_result}]
 
         drying = submitted.get("drying")
         if drying:
@@ -435,18 +451,21 @@ def save_coating_simulation_run(payload: dict, db: Session = Depends(get_db)):
             drying_result = simulate_film_drying(
                 **{**drying, "wet_thickness_um": spin_result["results"]["end_of_spin_wet_thickness_um"]}
             )
-            stages.append({"tool_id": "coating.drying.solvent.v1", "status": "COMPLETED", "result": drying_result})
+            stages.append({"tool_id": "coating.drying.solvent.v1", "status": "COMPLETED",
+                           "process_step_id": stage_step_ids.get("drying"), "result": drying_result})
 
         thermal = submitted.get("thermal")
         if thermal:
             if not isinstance(thermal, dict):
                 raise HTTPException(400, "Thermal-cycle inputs must be an object")
             thermal_result = simulate_thermal_cycle(**thermal)
-            stages.append({"tool_id": "coating.thermal.profile.v1", "status": "COMPLETED", "result": thermal_result})
+            stages.append({"tool_id": "coating.thermal.profile.v1", "status": "COMPLETED",
+                           "process_step_id": stage_step_ids.get("thermal"), "result": thermal_result})
 
         now = datetime.now(timezone.utc).replace(tzinfo=None)
         run = SimulationRun(
             experiment_id=experiment.id,
+            process_step_id=stage_step_ids.get("spin"),
             model_id="coating.process-chain.v1",
             status="completed",
             input_json={"workflow": "spin_to_dry_to_thermal", "inputs": submitted, "source_experiment_id": experiment.id},
