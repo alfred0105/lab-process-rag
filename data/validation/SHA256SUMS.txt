@@ -11,6 +11,7 @@ cef19611e0b9a4c810ab97130a0186fdfbb98aed8cb20275e996e6b23127389e  data/validatio
 # SHA-256 for local-only large files (not committed, paths still relative to repo root).
 0f6df92072c4529388a6a904bee2c7563886dede9f8739f12a81d00b8b2958a3  data/validation/downloads/solution_synthesis_recipes.json
 f0dfa2f482ed7256a4432a5537903a9b0b249d6f4e0512065d73e17ca1ea9794  data/validation/downloads/stirred_tank_piv.zip
+3b760948b8ae9af2d2397ac6ff1e2f46a7bb578ba2e0d140a80462bbd95fe65b  data/validation/downloads/qxrr_spincoating_zenodo_14602443.zip
 # SHA-256 for tracked microscopy reference files; check CC BY/NIST attribution notes before reuse.
 ffae0ac6159383afc540f9c5b8083764514dc87c1ead52f6801a75a1467c06c4  data/validation/measurements/afm_afmlevel/test/Image/test_image_000.tiff
 811282f46b8d80f367657283475ab26762e30cdb8c785ea609044bae6cc16e19  data/validation/measurements/afm_afmlevel/test/Image/test_image_001.tiff

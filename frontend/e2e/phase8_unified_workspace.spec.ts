@@ -75,3 +75,27 @@ test('simulation readiness localizes missing coating inputs in English', async (
   await expect(page.getByText(/Next step: Measure the substrate length/)).toBeVisible();
   await expect(page.getByText(/기판 길이를 직접 측정해야 합니다/)).toHaveCount(0);
 });
+
+test('workstation canvas and inspector remain readable on a narrow viewport', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('/');
+  await page.getByRole('button', { name: /Playwright process canvas fixture/ }).click();
+  await page.getByLabel('공정 방법 선택').selectOption({ label: 'Canvas test method' });
+
+  const layout = page.locator('.workstation-layout');
+  const canvas = page.locator('.workstation-canvas-panel');
+  const inspector = page.locator('.workstation-inspector');
+  await expect(layout).toBeVisible();
+  await expect(canvas).toBeVisible();
+  await expect(inspector).toBeVisible();
+  await expect(page.locator('.react-flow__node-default')).toHaveCount(2);
+
+  const geometry = await page.evaluate(() => ({
+    viewportWidth: document.documentElement.clientWidth,
+    documentWidth: document.documentElement.scrollWidth,
+    canvasTop: document.querySelector('.workstation-canvas-panel')!.getBoundingClientRect().top,
+    inspectorTop: document.querySelector('.workstation-inspector')!.getBoundingClientRect().top,
+  }));
+  expect(geometry.documentWidth).toBeLessThanOrEqual(geometry.viewportWidth);
+  expect(geometry.inspectorTop).toBeGreaterThan(geometry.canvasTop);
+});

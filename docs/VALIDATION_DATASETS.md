@@ -1,6 +1,6 @@
 # Lab Process RAG — 외부 검증 데이터 및 시뮬레이션 자료
 
-최종 조사·수집: 2026-11-28
+최종 조사·수집: 2026-11-29
 
 ## 목적과 데이터 분리 원칙
 
@@ -18,7 +18,7 @@
 | 과학 주장·인용 근거 검색 | SciFact expert evidence annotations + abstract corpus | `data/validation/evidence/scifact/data.tar.gz`; 3.0 MiB; 1,409 claims (809 train / 300 dev / 300 test), 5,183 abstracts | SUPPORTED / REFUTED / NOT ENOUGH INFO 라우팅, 근거 문장 회수와 인용 연결의 plumbing 평가 | 생의학 초록 중심이라 재료/공정 과학 지식의 정확도 평가는 아님. claim annotation CC BY 4.0, abstract corpus ODC-By 1.0이라는 상이한 조건 보존 |
 | JEV action 선택 / 도구 보류 | ZeoSyn, 솔루션 레시피의 출처·조건 필드 + SciFact evidence labels | 자료 확보됨. JEV action gold label은 미작성 | 입력 부족 시 보류/자료요청, 공정군별 retrieval/도구 선택 후보를 전문가 검토할 수 있음 | 공개 데이터에는 본 앱의 action schema(실행·요청·검토·보류)에 대한 검증된 정답 라벨이 없음. 별도 전문가 라벨셋 필요 |
 | 실험 결과·공정 변수 및 Bayesian optimization / 다음 실험 제안 | `docs/research-data/cross-domain-process-outcomes.csv`: 7개 문헌 기반 campaign, 총 125행 (ZnO/Co ciprofloxacin, CuFeO₂ BBD, PMMA Taguchi, 수열액화/공침 사례 등) | 저장소 내 source-linked reference CSV. 원본 공개 논문 URL/표·SI 위치와 데이터 품질 메모는 각 행에 기록 | 입력/출력 정규화, 같은 campaign의 factor→reported outcome 회고, paper/campaign-grouped holdout, BO 후보 비교 | 서로 다른 반응·단위·측정치의 행을 한 데이터셋처럼 섞어 하나의 모델 정답으로 쓰면 안 됨. 한 편·한 재료계의 작은 campaign은 범용 BO를 검증하지 않음. DOI/campaign 무작위 행 분할 금지. 각 원문의 조건·통계 품질 메모 확인 |
-| spin coating / 막 두께 | Polystyrene/glass, 18행 실험표(농도·rpm·두께) | 논문은 확인; CC BY-NC-ND이므로 표를 복제·가공하여 프로젝트 데이터로 배포하지 않음 | 외부 논문 기준으로 EBP 모델의 정성적 방향 및 문헌 기반 학습 분리 절차를 설계 | polystyrene/toluene 조건은 sol-gel zinc acetate 코팅에 바로 적용 불가. 18행은 작은 데이터이며 실험 반복/프로토콜의 차이를 고려해야 함 |
+| spin coating / 막 두께 | Polystyrene/glass 18행 문헌 표 + 공개 PMMA/Toluene qXRR 원시 곡선 | PMMA qXRR archive 로컬: `data/validation/downloads/qxrr_spincoating_zenodo_14602443.zip` (39,330,806 B, CC BY 4.0, SHA-256 `3b760948b8ae9af2d2397ac6ff1e2f46a7bb578ba2e0d140a80462bbd95fe65b`); nested archive contains 730 measured reflectivity curves, paper-trained model and author fit outputs | XRR data ingestion and time-resolved thickness/roughness trend analysis; published standard XRR/qXRR cross-check and PMMA final-thickness cases can anchor a separate benchmark after inputs/model assumptions are reconciled | author `result_spin.npy` are mlreflect fit estimates, not independent direct-thickness ground truth. The PMMA study does not expose all spin-simulation inputs (e.g. dispense volume/solution rheology); its PMMA/toluene/synchrotron setup cannot validate zinc-acetate/ethanol/MEA coating or the EBP result directly. Existing polystyrene table is CC BY-NC-ND and must not be copied |
 | 교반 유동장 / CFD | HZDR CFD-grade stirred tank PIV/PSV | 원본 ZIP 로컬: `data/validation/downloads/stirred_tank_piv.zip`; 161,890,899 bytes; CC BY 4.0; MD5 검증 | 난류 교반 탱크 수치장 대 실측 속도장 비교, CFD 경계조건/출력 점검 | Rushton 임펠러·baffled tank이지 마그네틱 stir bar가 아님. 이를 stir-bar 정답으로 사용하지 말 것 |
 | AFM 전처리·마스크 | afMLevel의 5개 test split 이미지/levelled reference/mask 쌍 | CC BY 4.0 부분집합 11 MiB in `data/validation/measurements/afm_afmlevel/`; TIFF dtype/크기 및 mask dimensions 검사 | float32 TIFF 입력, leveling reference 비교, binary mask overlap/오류처리 | DNA/생체물리 AFM 도메인. scan lateral size 빠져 있어 absolute particle size 또는 calibrated roughness 근거가 아님. Southampton 289 MB는 데이터 페이지 자동 다운로드에서 HTTP 401, afMLevel 전체(약 3 GB)는 미수집 |
 | SEM / TEM 영상 분할·형상 | MetalDAM 실제 금속 미세조직 이미지+pixel masks, NIST synthetic SEM+mask, cobalt oxide nanoparticle TEM segmentation output/hand-labeled subset | MetalDAM 20.9 MB CC BY 4.0, NIST mask+metric 약 1.0 MB (NIST public-use citation terms), cobalt oxide TEM 28.5 MB CC BY 4.0. Sources and local paths below | 실제 SEM microstructure masks 평가, synthetic-noise robustness/known masks, 실제 TEM nanoparticle segmentation output 비교 | MetalDAM은 grain/microstructure, TEM set에는 model-predicted labels와 일부 hand-labeled subset이 함께 있음. 전부 동일 gold standard가 아님. Bath SEM/EDX는 pixel masks가 아님. ZnO/TEM instrument calibration 검증 아님 |
@@ -36,6 +36,7 @@
 | `data/validation/evidence/scifact/data.tar.gz` | 3,115,079 B | `11c621288d41ac144d29b13b0f8503b3820b7d6e8b1f6ff24dff335c196d76be` | 포함, 원본 `LICENSE.md`와 data schema 동봉 |
 | `data/validation/downloads/solution_synthesis_recipes.json` | 175,426,178 B | `0f6df92072c4529388a6a904bee2c7563886dede9f8739f12a81d00b8b2958a3` | Git 제외, 로컬 원본 |
 | `data/validation/downloads/stirred_tank_piv.zip` | 161,890,899 B | MD5 `676fde2581f5f406e47aae8e707dff32` 일치 | Git 제외, 로컬 원본 |
+| `data/validation/downloads/qxrr_spincoating_zenodo_14602443.zip` | 39,330,806 B | Zenodo MD5 `96483128469dad0c2fadb41fbdf1b23f` 일치; ZIP CRC 통과; SHA-256 `3b760948b8ae9af2d2397ac6ff1e2f46a7bb578ba2e0d140a80462bbd95fe65b` | Git 제외, 로컬 원본; CC BY 4.0 |
 | `data/validation/measurements/afm_afmlevel/test/` | 5 raw + 5 leveled float32 TIFF / 5 masks, 11 MiB | 5 raw/reference pairs and masks checked: TIFF SampleFormat float32, 256×256 for index 000 and 512×512 for 001–004; binary mask dimensions match | sample subset included |
 | `data/validation/measurements/sem_microstructure/MetalDAM.zip` | 20,924,478 B | upstream MD5 `510e13cea652f862869b19445aa2c3dd` 일치; ZIP CRC 통과; test split image/mask 9쌍, sample 1024×703 RGB/L, labels 0–4 | 포함; CC BY 4.0 |
 | `data/validation/measurements/sem_nist/mask_sets.zip` | 258,421 B | MD5 `031a3e5c0cb075f4f49152e455b80836`; ZIP CRC 통과; TIFF 12개, sample 512×512 | 포함; NIST attribution/public use |
@@ -67,7 +68,7 @@
 | DATA-04 | 기기 데이터의 정량 정확도 benchmark (XRD/AFM/SEM/TEM) | P0 | IN_PROGRESS | Bath XRD/EDX, afMLevel sample subset, MetalDAM/NIST SEM, cobalt oxide TEM files 확보. 파장·표준시료, 도메인별 gold mask, 실제 parser/수치 evaluator 검증 필요 |
 | DATA-05 | 교반 시뮬레이션을 PIV 실측과 비교 | P1 | ACQUIRED_LOCAL | zip hash 확인, 변수/단위 파싱, 본 CFD case geometry를 PIV geometry와 맞춘 후 작은 mesh로 검증 |
 | DATA-06 | JEV action 정답라벨 및 실제 마그네틱 stir bar 유동 실측자료 확보 | P0 | IN_PROGRESS | 범용 process/synthesis 공개 데이터는 확보; JEV의 실행·요청·보류 정답과 magnetic-stir-bar PIV/교반 속도 ground truth는 여전히 없음 |
-| DATA-07 | spin coating/drying 예측 benchmark | P1 | PARTIAL | PS spin-coating 논문 표는 CC BY-NC-ND라 데이터 파일로 복사 금지. 허용 가능한 CC BY/open measurements와 조성·단계 계측 확보 |
+| DATA-07 | spin coating/drying 예측 benchmark | P1 | PARTIAL | PMMA qXRR 730 raw curves 확보 (DATA-15); authors' thickness outputs are fitted estimates, and process inputs needed by EBP are incomplete. Need a distinct validated dataset with complete volume/rheology/rotation/evaporation inputs and independent film-thickness measurements. |
 | DATA-08 | 수열 합성 조건→상/형상/수율/실패의 실측 ground truth | P0 | PARTIAL | Bath·ZeoSyn은 도메인 제한/문헌 데이터. 동일 캠페인의 실험별 조건 및 실패 포함 실제 측정자료 필요 |
 | DATA-09 | 물성·ODE·열/물질전달 시뮬레이터 검증 | P1 | IN_PROGRESS | PHREEQC USGS examples 외에 water/solvent pure-property regression 및 공개 열전달 benchmark 별도 추가 |
 | DATA-10 | JEV action / ask/abstain / tool-selection gold labels | P0 | NOT_STARTED | 독립 연구자 검토, action taxonomy, 논문 단위 leakage 방지 split, uncertainty/calibration 평가 |
@@ -75,6 +76,7 @@
 | DATA-12 | 외부 데이터의 출처·라이선스·sha256 자동 무결성 등록 | P1 | IN_PROGRESS | download manifest script 또는 검증 명령, 라이선스 파생/재배포 한계 확인 |
 | DATA-13 | Gemma explanation factuality / claim-evidence alignment | P1 | NOT_STARTED | SciFact 일반 benchmark + 재료과학 전문가 검토셋 및 model/prompt version 고정 |
 | DATA-14 | 사용자 입력 → 도구 실행 → JEV → LLM 설명 → 다음 실험 통합 E2E | P0 | NOT_STARTED | 위 데이터셋별 evaluator와 연결된 고정 test set, 실데이터 API 경로와 provenance snapshot |
+| DATA-15 | 공개 실시간 spin-coating qXRR 자료 취득 및 사용 범위 등록 | P1 | ACQUIRED_LOCAL | Zenodo 10.5281/zenodo.14602443 archive 39,330,806 B, CC BY 4.0, MD5/SHA256/ZIP CRC verified. All 730 measured curves parsed as finite 274×4 numeric arrays with increasing q (0.02149–0.25890 Å⁻¹). Paper's mlreflect-fit arrays are model-derived estimates, not independent gold labels. Build a source-aware parser/evaluator before claiming XRR or EBP validation. |
 
 ## 지금 당장 가능한 다음 검증 작업
 
@@ -105,4 +107,5 @@
 - Synthetic SEM dimensional-metrology benchmark: [NIST Detection Limits data record](https://data.nist.gov/od/id/mds2-3838), [NIST use/attribution terms](https://www.nist.gov/open/copyright-fair-use-and-licensing-statements-srd-data-software-and-technical-series-publications).
 - Co₃O₄ nanoparticle TEM: [Zenodo segmented-image record](https://zenodo.org/records/14927582) (CC BY 4.0), [associated article](https://doi.org/10.1021/acsnano.4c09312).
 - Spin coating reference: [polystyrene-on-glass experiment paper](https://revistas.usal.es/cinco/index.php/2255-2863/en/article/download/26038/26543/97895) (CC BY-NC-ND; only cite/use within terms, do not redistribute an extracted table here).
+- PMMA in-situ qXRR during spin coating: [Zenodo raw data and scripts, DOI 10.5281/zenodo.14602443](https://zenodo.org/records/14602443) (record metadata specifies CC BY 4.0); [peer-reviewed IUCr article](https://journals.iucr.org/j/issues/2024/02/00/jo5099/); [supporting information](https://journals.iucr.org/j/issues/2024/02/00/jo5099/jo5099sup1.pdf). The fitted time-series arrays are MLReflect outputs; preserve this as inferred analysis, not direct ground truth.
 - Aqueous equilibrium: [USGS PHREEQC v3](https://www.usgs.gov/software/phreeqc-version-3), [PHREEQC Example 2](https://water.usgs.gov/water-resources/software/PHREEQC/documentation/phreeqc3-html/phreeqc3-64.htm).
