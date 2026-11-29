@@ -67,6 +67,11 @@ test('simulation readiness localizes missing coating inputs in English', async (
   await page.goto('/');
   await page.getByRole('button', { name: /Playwright process canvas fixture/ }).click();
   await page.locator('.app-workstation-sidebar .app-nav-item').filter({ hasText: 'Simulation' }).click();
+  const advancedInputs = page.locator('.simulation-input-disclosure');
+  await expect(advancedInputs).toHaveCount(4);
+  await expect.poll(() => advancedInputs.evaluateAll(items => items.every(item => !(item as HTMLDetailsElement).open))).toBe(true);
+  await advancedInputs.nth(0).locator('summary').click();
+  await expect(page.getByLabel('Coating cycles')).toHaveValue('');
   const coatingSource = page.getByLabel('Select your synthesized material record as the coating source');
   await coatingSource.selectOption({ label: 'E2E-COATING-001 · Synthetic coating source · 2026-01-04' });
 
@@ -74,6 +79,47 @@ test('simulation readiness localizes missing coating inputs in English', async (
   await expect(page.getByText(/Substrate length — Measure the substrate length/)).toBeVisible();
   await expect(page.getByText(/Next step: Measure the substrate length/)).toBeVisible();
   await expect(page.getByText(/기판 길이를 직접 측정해야 합니다/)).toHaveCount(0);
+  await page.getByText('Review or edit heat-treatment inputs').click();
+  await expect(page.getByLabel('Annealing temperature °C')).toHaveValue('');
+  await expect(page.getByLabel('Heating rate (0 = immediate)')).toHaveValue('');
+  await expect(page.getByLabel('Hold time min')).toHaveValue('');
+});
+
+test('simulation status does not label installed engines as missing while the local probe is pending', async ({ page }) => {
+  let releaseStatus!: () => void;
+  const statusGate = new Promise<void>(resolve => { releaseStatus = resolve; });
+  await page.route('**/api/simulations/status', async route => {
+    await statusGate;
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        phreeqc_installed: true,
+        aqueous_equilibrium: true,
+        openfoam_installed: true,
+        openfoam_version: '14',
+        openfoam_instance: 'lab-rag-openfoam',
+        openfoam_template_available: true,
+        openfoam_mixer_tutorial_verified: true,
+        source: 'local Python environment',
+      }),
+    });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: /Playwright process canvas fixture/ }).click();
+  await page.locator('.app-workstation-sidebar .app-nav-item').filter({ hasText: '시뮬레이션' }).click();
+
+  await expect(page.getByText('시뮬레이션 도구의 실행 상태와 계산 범위를 보고, 공정 단계 간 연결 상태와 추가로 필요한 기능을 확인합니다.')).toBeVisible();
+  await expect(page.getByText('pH 추정 · PHREEQC 평형 · XRD 결정상 후보 분석')).toBeVisible();
+  const readiness = page.locator('.solution-mixing-card');
+  await expect(page.getByText('부분 구현 · DAG 값 전달')).toBeVisible();
+  await expect(page.getByText(/워크플로 엔진은 등록된 노드 사이에 형식과 출처를 확인해 값을 전달할 수 있습니다/)).toBeVisible();
+  await expect(readiness.locator('.card-head .simulation-state-pill')).toHaveText('연결 확인 중');
+  await expect(readiness.getByText('OpenFOAM · 미설치')).toHaveCount(0);
+  releaseStatus();
+  await expect(page.getByText('로컬 Python 환경 · PHREEQC')).toBeVisible();
+  await expect(readiness.getByText(/혼합기 계산 템플릿 사용 가능 · OpenFOAM 14/)).toBeVisible();
+  await expect(readiness.getByText(/실험 조건별 계산은 아직 연결 안 됨/)).toBeVisible();
 });
 
 test('workstation canvas and inspector remain readable on a narrow viewport', async ({ page }) => {

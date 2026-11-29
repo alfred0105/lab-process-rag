@@ -30,19 +30,19 @@ export default function MagneticHydrothermalLab({
   // 입력 상태는 공정 조건과 모델별 추가 물성으로 나눈다. 실험 기록에서
   // 확인되지 않은 물성은 빈칸으로 남겨 계산 단계에서 추정값처럼 취급하지 않는다.
   const [bar, setBar] = useState({
-    bar_length_mm: 25,
-    bar_diameter_mm: 8,
-    rpm: 500,
-    liquid_density_kg_m3: 1000,
-    dynamic_viscosity_pa_s: 0.001,
-    liquid_volume_ml: 50,
-    beaker_inner_diameter_mm: 40,
-    bottom_clearance_mm: 1,
+    bar_length_mm: "",
+    bar_diameter_mm: "",
+    rpm: "",
+    liquid_density_kg_m3: "",
+    dynamic_viscosity_pa_s: "",
+    liquid_volume_ml: "",
+    beaker_inner_diameter_mm: "",
+    bottom_clearance_mm: "",
   });
   const [hydro, setHydro] = useState({
-    temperature_c: 90,
-    hold_time_h: 4,
-    fill_fraction: 0.7,
+    temperature_c: "",
+    hold_time_h: "",
+    fill_fraction: "",
   });
   const [growthTime, setGrowthTime] = useState(4);
   const [coat, setCoat] = useState({
@@ -54,7 +54,7 @@ export default function MagneticHydrothermalLab({
     rpm: "",
     spin_time_s: "",
     nonvolatile_volume_fraction: "",
-    coating_cycles: "5",
+    coating_cycles: "",
     substrate_material: "",
     coating_material: "",
   });
@@ -76,26 +76,25 @@ export default function MagneticHydrothermalLab({
     }[]
   >([]);
   const [sourceRunId, setSourceRunId] = useState("");
-  const [spinStages, setSpinStages] = useState([
-    { rpm: "500", duration_s: "5" },
-    { rpm: "3000", duration_s: "30" },
-  ]);
+  const [spinStages, setSpinStages] = useState<
+    { rpm: string; duration_s: string }[]
+  >([]);
   const [dry, setDry] = useState({
-    solvent_id: "water",
+    solvent_id: "",
     second_solvent_id: "",
-    solvent_fraction: "1",
+    solvent_fraction: "",
     solids_volume_fraction: "",
     solid_molar_volume_m3_mol: "",
-    temperature_c: "25",
+    temperature_c: "",
     mass_transfer_m_s: "",
-    duration_s: "3600",
+    duration_s: "",
   });
   const [thermal, setThermal] = useState({
     ambient_temperature_c: "25",
-    anneal_temperature_c: "400",
-    ramp_rate_c_min: "5",
-    hold_time_min: "60",
-    cooling_rate_c_min: "3",
+    anneal_temperature_c: "",
+    ramp_rate_c_min: "",
+    hold_time_min: "",
+    cooling_rate_c_min: "",
     activation_energy_kj_mol: "",
     pre_exponential_s_inv: "",
   });
@@ -153,8 +152,133 @@ export default function MagneticHydrothermalLab({
     const density = read(/(solution|liquid|coating)?.*density/i);
     const viscosity = read(/dynamic.?viscosity|viscosity/i);
     const molarVolume = read(/solid.?molar.?volume/i);
+    const hydroTemperature = read(
+      /(?:hydrothermal|reaction|synthesis).*temperature/i,
+    );
+    const hydroDuration = read(
+      /(?:hydrothermal|reaction|synthesis).*(?:time|duration)/i,
+    );
+    const vesselFill = read(
+      /(?:vessel|autoclave|reactor).*fill.?fraction|fill.?fraction/i,
+    );
+    const annealTemperature = read(/(?:anneal|heat.?treatment|thermal).*temperature/i);
+    const annealDuration = read(/(?:anneal|heat.?treatment|thermal).*(?:time|duration|hold)/i);
+    const annealRamp = read(/(?:anneal|heat.?treatment|thermal).*(?:ramp|heating.?rate)/i);
+    const annealCooling = read(/(?:anneal|heat.?treatment|thermal).*(?:cooling.?rate)/i);
     const densityValue = numeric(density);
     const viscosityValue = numeric(viscosity);
+    const hydroTemperatureValue = numeric(hydroTemperature);
+    const hydroDurationValue = numeric(hydroDuration);
+    const fillValue = numeric(vesselFill);
+    const annealTemperatureValue = numeric(annealTemperature);
+    const annealDurationValue = numeric(annealDuration);
+    const annealRampValue = numeric(annealRamp);
+    const annealCoolingValue = numeric(annealCooling);
+    const barSources: [keyof typeof bar, RegExp][] = [
+      ["bar_length_mm", /(?:stirring.?bar|bar).*(?:length|long)/i],
+      ["bar_diameter_mm", /(?:stirring.?bar|bar).*(?:diameter|width)/i],
+      ["rpm", /(?:stirring|mixing|bar).*(?:speed|rpm)/i],
+      ["liquid_density_kg_m3", /(?:liquid|solution).*(?:density)/i],
+      ["dynamic_viscosity_pa_s", /(?:dynamic)?.*viscosity/i],
+      ["liquid_volume_ml", /(?:liquid|solution|working).*(?:volume)/i],
+      ["beaker_inner_diameter_mm", /(?:beaker|vessel).*(?:inner)?.*(?:diameter)/i],
+      ["bottom_clearance_mm", /(?:bottom|bar).*(?:clearance|gap)/i],
+    ];
+    const hydroTemperatureUnit = hydroTemperature?.unit.trim().toLowerCase();
+    const hydroDurationUnit = hydroDuration?.unit.trim().toLowerCase();
+    const annealTemperatureUnit = annealTemperature?.unit.trim().toLowerCase();
+    const annealDurationUnit = annealDuration?.unit.trim().toLowerCase();
+    const annealRampUnit = annealRamp?.unit.trim().toLowerCase().replace(/\s/g, "");
+    const annealCoolingUnit = annealCooling?.unit.trim().toLowerCase().replace(/\s/g, "");
+    setHydro((previous) => ({
+      ...previous,
+      temperature_c:
+        hydroTemperature &&
+        Number.isFinite(hydroTemperatureValue) &&
+        /^(?:°?c|k)$/.test(hydroTemperatureUnit ?? "")
+          ? String(hydroTemperatureUnit === "k" ? hydroTemperatureValue - 273.15 : hydroTemperatureValue)
+          : "",
+      hold_time_h:
+        hydroDuration &&
+        Number.isFinite(hydroDurationValue) &&
+        /^(?:h|hr|hour|hours|min|minute|minutes|s|sec|second|seconds|d|day|days)$/.test(hydroDurationUnit ?? "")
+          ? String(
+              /^(?:min|minute|minutes)$/.test(hydroDurationUnit ?? "")
+                ? hydroDurationValue / 60
+                : /^(?:s|sec|second|seconds)$/.test(hydroDurationUnit ?? "")
+                  ? hydroDurationValue / 3600
+                  : /^(?:d|day|days)$/.test(hydroDurationUnit ?? "")
+                    ? hydroDurationValue * 24
+                    : hydroDurationValue,
+            )
+          : "",
+      fill_fraction:
+        vesselFill &&
+        Number.isFinite(fillValue) &&
+        (vesselFill.unit.includes("%") || /^(?:fraction|ratio|0.?1)?$/i.test(vesselFill.unit.trim()))
+          ? String(vesselFill.unit.includes("%") ? fillValue / 100 : fillValue)
+          : "",
+    }));
+    setThermal((previous) => ({
+      ...previous,
+      anneal_temperature_c:
+        annealTemperature &&
+        Number.isFinite(annealTemperatureValue) &&
+        /^(?:°?c|k)$/.test(annealTemperatureUnit ?? "")
+          ? String(annealTemperatureUnit === "k" ? annealTemperatureValue - 273.15 : annealTemperatureValue)
+          : "",
+      hold_time_min:
+        annealDuration &&
+        Number.isFinite(annealDurationValue) &&
+        /^(?:h|hr|hour|hours|min|minute|minutes|s|sec|second|seconds)$/.test(annealDurationUnit ?? "")
+          ? String(
+              /^(?:h|hr|hour|hours)$/.test(annealDurationUnit ?? "")
+                ? annealDurationValue * 60
+                : /^(?:s|sec|second|seconds)$/.test(annealDurationUnit ?? "")
+                  ? annealDurationValue / 60
+                  : annealDurationValue,
+            )
+          : "",
+      ramp_rate_c_min:
+        annealRamp &&
+        Number.isFinite(annealRampValue) &&
+        /^(?:°?c|celsius)\/min(?:ute)?$/.test(annealRampUnit ?? "")
+          ? String(annealRampValue)
+          : annealRamp && /immediate|instant|즉시|바로/i.test(annealRamp.value)
+            ? "0"
+            : "",
+      cooling_rate_c_min:
+        annealCooling &&
+        Number.isFinite(annealCoolingValue) &&
+        /^(?:°?c|celsius)\/min(?:ute)?$/.test(annealCoolingUnit ?? "")
+          ? String(annealCoolingValue)
+          : "",
+    }));
+    setBar((previous) => {
+      const mapped = { ...previous };
+      for (const [key, pattern] of barSources) {
+        const value = read(pattern);
+        if (!value || !Number.isFinite(numeric(value))) {
+          mapped[key] = "";
+          continue;
+        }
+        const amount = numeric(value);
+        const unit = value.unit.toLowerCase().replace(/\s/g, "").replace(/³/g, "3");
+        const factor = key.endsWith("_mm") && unit === "mm" ? 1
+          : key.endsWith("_mm") && unit === "cm" ? 10
+          : key.endsWith("_mm") && (unit === "um" || unit === "µm") ? 0.001
+          : key === "rpm" && unit === "rpm" ? 1
+          : key === "liquid_volume_ml" && unit === "ml" ? 1
+          : key === "liquid_volume_ml" && unit === "l" ? 1000
+          : key === "liquid_density_kg_m3" && unit === "kg/m3" ? 1
+          : key === "liquid_density_kg_m3" && (unit === "g/cm3" || unit === "g/ml") ? 1000
+          : key === "dynamic_viscosity_pa_s" && (unit === "pa·s" || unit === "pa.s") ? 1
+          : key === "dynamic_viscosity_pa_s" && (unit === "mpa·s" || unit === "mpa.s") ? 0.001
+          : 0;
+        mapped[key] = factor > 0 ? String(amount * factor) : "";
+      }
+      return mapped;
+    });
     setCoat((previous) => ({
       ...previous,
       nonvolatile_volume_fraction:
@@ -201,13 +325,74 @@ export default function MagneticHydrothermalLab({
     kind: "mix" | "hydro" | "growth" | "coat" | "dry" | "thermal",
   ) => {
     setError("");
+    if (
+      kind === "hydro" &&
+      [hydro.temperature_c, hydro.hold_time_h, hydro.fill_fraction].some(
+        (value) => !value.trim() || !Number.isFinite(Number(value)),
+      )
+    ) {
+      setError(
+        t("Hydrothermal temperature, hold time, and recorded vessel fill fraction are needed."),
+      );
+      return;
+    }
+    if (
+      kind === "mix" &&
+      [
+        bar.bar_length_mm,
+        bar.bar_diameter_mm,
+        bar.rpm,
+        bar.liquid_density_kg_m3,
+        bar.dynamic_viscosity_pa_s,
+      ].some(
+        (value) =>
+          !value.trim() || !Number.isFinite(Number(value)) || Number(value) <= 0,
+      )
+    ) {
+      setError(
+        t("Stir-bar length, diameter, actual speed, and known liquid density and viscosity are required for these descriptors."),
+      );
+      return;
+    }
+    if (
+      kind === "coat" &&
+      (!Number.isInteger(Number(coat.coating_cycles)) || Number(coat.coating_cycles) < 1)
+    ) {
+      setError(
+        t("Enter the recorded number of coating cycles, or select a run that contains it."),
+      );
+      return;
+    }
+    if (
+      kind === "thermal" &&
+      [thermal.anneal_temperature_c, thermal.ramp_rate_c_min, thermal.hold_time_min].some(
+        (value) => !value.trim() || !Number.isFinite(Number(value)),
+      )
+    ) {
+      setError(
+        t("Enter the recorded heat-treatment temperature, ramp rate, and hold time; use 0 only for a recorded immediate ramp."),
+      );
+      return;
+    }
     setBusy(kind);
     try {
-      if (kind === "mix") setMixResult(await api.magneticStirBar(bar));
+      if (kind === "mix")
+        setMixResult(
+          await api.magneticStirBar(
+            Object.fromEntries(
+              Object.entries(bar).map(([key, value]) => [
+                key,
+                value.trim() ? Number(value) : null,
+              ]),
+            ),
+          ),
+        );
       if (kind === "hydro")
         setHydroResult(
           await api.hydrothermalWaterState({
-            ...hydro,
+            temperature_c: Number(hydro.temperature_c),
+            hold_time_h: Number(hydro.hold_time_h),
+            fill_fraction: Number(hydro.fill_fraction),
             substrate_context: substrateContext,
           }),
         );
@@ -315,7 +500,7 @@ export default function MagneticHydrothermalLab({
         values.nonvolatile_volume_fraction == null
           ? ""
           : String(values.nonvolatile_volume_fraction),
-      coating_cycles: String(values.coating_cycles ?? 5),
+      coating_cycles: String(values.coating_cycles ?? ""),
       coating_material: `${run.name} · ${run.materials.map((m) => m.name).join(", ")}`,
     }));
     setSpinStages(
@@ -353,18 +538,6 @@ export default function MagneticHydrothermalLab({
           ? ""
           : String(values.drying_duration_s),
     }));
-    setThermal((previous) => ({
-      ...previous,
-      anneal_temperature_c:
-        values.drying_temperature_c == null
-          ? ""
-          : String(values.drying_temperature_c),
-      hold_time_min:
-        values.drying_duration_s == null
-          ? ""
-          : String(Number(values.drying_duration_s) / 60),
-      ramp_rate_c_min: "0",
-    }));
     setCoatResult(null);
     setDryResult(null);
     setThermalResult(null);
@@ -380,7 +553,7 @@ export default function MagneticHydrothermalLab({
     try {
       const result = await filmApi.prefill(
         run.id,
-        Number(coat.coating_cycles) || 5,
+        Number(coat.coating_cycles),
       );
       if (revision !== mappingRevision.current) return;
       applyPrefill(result, run);
@@ -457,11 +630,17 @@ export default function MagneticHydrothermalLab({
         !Number.isFinite(Number(stage.duration_s)) ||
         Number(stage.duration_s) <= 0,
     );
-    if (missingSpin.length || missingProgram) {
+    const missingCycles =
+      !Number.isInteger(Number(coat.coating_cycles)) || Number(coat.coating_cycles) < 1;
+    if (missingSpin.length || missingProgram || missingCycles) {
       stages.push({
         name: "스핀 코팅",
         status: "needs_input",
-        missing: [...missingSpin, ...(missingProgram ? ["spin_program"] : [])],
+        missing: [
+          ...missingSpin,
+          ...(missingCycles ? ["coating_cycles"] : []),
+          ...(missingProgram ? ["spin_program"] : []),
+        ],
       });
     } else {
       try {
@@ -475,7 +654,7 @@ export default function MagneticHydrothermalLab({
           nonvolatile_volume_fraction: coat.nonvolatile_volume_fraction.trim()
             ? Number(coat.nonvolatile_volume_fraction)
             : undefined,
-          coating_cycles: Number(coat.coating_cycles) || 5,
+          coating_cycles: Number(coat.coating_cycles),
           spin_program: spinStages.map((stage) => ({
             rpm: Number(stage.rpm),
             duration_s: Number(stage.duration_s),
@@ -569,48 +748,41 @@ export default function MagneticHydrothermalLab({
         }
       }
     }
-    try {
-      const savedDryTemp =
-        prefillResult?.simulation_inputs?.drying_temperature_c;
-      const savedDryDuration =
-        prefillResult?.simulation_inputs?.drying_duration_s;
-      const useEditedDryProfile =
-        !savedDryTemp &&
-        (dry.temperature_c !== "25" || dry.duration_s !== "3600");
-      const heatTemp = Number(
-        savedDryTemp ??
-          (useEditedDryProfile
-            ? dry.temperature_c
-            : thermal.anneal_temperature_c),
-      );
-      const heatHold = Number(
-        savedDryDuration ??
-          (useEditedDryProfile
-            ? Number(dry.duration_s) / 60
-            : thermal.hold_time_min),
-      );
-      thermalInputs = {
-        ambient_temperature_c: Number(thermal.ambient_temperature_c),
-        anneal_temperature_c: heatTemp,
-        ramp_rate_c_min: Number(thermal.ramp_rate_c_min),
-        hold_time_min: heatHold,
-        ...(thermal.cooling_rate_c_min
-          ? { cooling_rate_c_min: Number(thermal.cooling_rate_c_min) }
-          : {}),
-      };
-      const heat = await filmApi.thermalCycle(thermalInputs as any);
-      setThermalResult(heat);
+    if (!thermal.anneal_temperature_c.trim() || !thermal.hold_time_min.trim()) {
       stages.push({
         name: "열처리 일정",
-        status: "completed",
-        result: `${heat.results.total_cycle_min.toPrecision(4)}분 온도 프로파일`,
+        status: "needs_input",
+        missing: [
+          ...(!thermal.anneal_temperature_c.trim() ? ["anneal_temperature_c"] : []),
+          ...(!thermal.hold_time_min.trim() ? ["hold_time_min"] : []),
+        ],
       });
-    } catch (e) {
-      stages.push({
-        name: "열처리 일정",
-        status: "blocked",
-        reason: e instanceof Error ? e.message : String(e),
-      });
+    } else {
+      try {
+        // 건조 온도와 시간을 어닐링 조건으로 재사용하지 않는다. 열처리 공정에 기록된 값만 적용한다.
+        thermalInputs = {
+          ambient_temperature_c: Number(thermal.ambient_temperature_c),
+          anneal_temperature_c: Number(thermal.anneal_temperature_c),
+          ramp_rate_c_min: Number(thermal.ramp_rate_c_min),
+          hold_time_min: Number(thermal.hold_time_min),
+          ...(thermal.cooling_rate_c_min
+            ? { cooling_rate_c_min: Number(thermal.cooling_rate_c_min) }
+            : {}),
+        };
+        const heat = await filmApi.thermalCycle(thermalInputs as any);
+        setThermalResult(heat);
+        stages.push({
+          name: "열처리 일정",
+          status: "completed",
+          result: `${heat.results.total_cycle_min.toPrecision(4)}분 온도 프로파일`,
+        });
+      } catch (e) {
+        stages.push({
+          name: "열처리 일정",
+          status: "blocked",
+          reason: e instanceof Error ? e.message : String(e),
+        });
+      }
     }
     // 저장 결과는 클라이언트 미리보기 값을 신뢰하지 않고 서버가 같은 입력으로 다시 계산한다.
     if (sourceRun && spinOutput) {
@@ -632,7 +804,7 @@ export default function MagneticHydrothermalLab({
             nonvolatile_volume_fraction: coat.nonvolatile_volume_fraction.trim()
               ? Number(coat.nonvolatile_volume_fraction)
               : undefined,
-            coating_cycles: Number(coat.coating_cycles) || 5,
+            coating_cycles: Number(coat.coating_cycles),
             spin_program: spinStages.map((stage) => ({
               rpm: Number(stage.rpm),
               duration_s: Number(stage.duration_s),
@@ -667,7 +839,7 @@ export default function MagneticHydrothermalLab({
         min="0"
         step="any"
         value={bar[key]}
-        onChange={(e) => setBar({ ...bar, [key]: Number(e.target.value) })}
+        onChange={(e) => setBar({ ...bar, [key]: e.target.value })}
       />
     </label>
   );
@@ -758,6 +930,7 @@ export default function MagneticHydrothermalLab({
                   .map((r) => `${r.key}: ${r.value} ${r.unit ?? ""}`)
                   .join(" · ") || t("none recorded")}
               </span>
+              <span>{t("Known process values are linked automatically. Only values no available model can derive are requested.")}</span>
               <small>
                 {t(
                   "Gemma maps this saved process into the simulation. When its recorded conditions or materials change, the inputs are mapped again; values missing from the updated record are cleared. Unknown solids fraction is never substituted.",
@@ -857,6 +1030,8 @@ export default function MagneticHydrothermalLab({
               )}
             </div>
           )}
+          <details className="simulation-input-disclosure">
+            <summary>{t("Review or edit mapped coating inputs")}</summary>
           <div className="simulation-param-grid">
             {(
               [
@@ -968,6 +1143,7 @@ export default function MagneticHydrothermalLab({
               {t("Add spin stage")}
             </button>
           </div>
+          </details>
           <button
             className="button primary"
             disabled={!!busy}
@@ -1113,13 +1289,26 @@ export default function MagneticHydrothermalLab({
               )}
             </p>
           )}
+          <details className="simulation-input-disclosure">
+            <summary>{t("Review or edit drying inputs")}</summary>
           <div className="simulation-param-grid">
             <label className="simulation-param">
               <span>{t("Solvent")}</span>
               <select
                 value={dry.solvent_id}
-                onChange={(e) => setDry({ ...dry, solvent_id: e.target.value })}
+                onChange={(e) =>
+                  setDry({
+                    ...dry,
+                    solvent_id: e.target.value,
+                    solvent_fraction: dry.second_solvent_id
+                      ? dry.solvent_fraction
+                      : e.target.value
+                        ? "1"
+                        : "",
+                  })
+                }
               >
+                <option value="">{t("Select solvent")}</option>
                 {solvents.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.name}
@@ -1148,11 +1337,7 @@ export default function MagneticHydrothermalLab({
                   setDry({
                     ...dry,
                     second_solvent_id: e.target.value,
-                    solvent_fraction: e.target.value
-                      ? Number(dry.solvent_fraction) >= 1
-                        ? "0.5"
-                        : dry.solvent_fraction
-                      : "1",
+                    solvent_fraction: e.target.value ? "" : dry.solvent_id ? "1" : "",
                   })
                 }
               >
@@ -1214,6 +1399,7 @@ export default function MagneticHydrothermalLab({
               />
             </label>
           </div>
+          </details>
           <button
             className="button primary"
             disabled={!!busy || !coatResult}
@@ -1308,6 +1494,8 @@ export default function MagneticHydrothermalLab({
               )}
             </p>
           )}
+          <details className="simulation-input-disclosure">
+            <summary>{t("Review or edit heat-treatment inputs")}</summary>
           <div className="simulation-param-grid">
             {(
               [
@@ -1344,6 +1532,7 @@ export default function MagneticHydrothermalLab({
               </label>
             ))}
           </div>
+          </details>
           <button
             className="button primary"
             disabled={!!busy}
@@ -1420,6 +1609,8 @@ export default function MagneticHydrothermalLab({
               "Calculates tip speed and dimensionless flow descriptors from measured geometry and fluid properties.",
             )}
           </p>
+          <details className="simulation-input-disclosure">
+            <summary>{t("Optional stir-bar geometry and liquid properties")}</summary>
           <div className="simulation-param-grid">
             {field("Bar length", "bar_length_mm", "mm")}
             {field("Bar diameter", "bar_diameter_mm", "mm")}
@@ -1430,6 +1621,7 @@ export default function MagneticHydrothermalLab({
             {field("Beaker inner diameter", "beaker_inner_diameter_mm", "mm")}
             {field("Bottom clearance", "bottom_clearance_mm", "mm")}
           </div>
+          </details>
           <button
             className="button primary"
             disabled={!!busy}
@@ -1479,7 +1671,7 @@ export default function MagneticHydrothermalLab({
                 type="number"
                 value={hydro.temperature_c}
                 onChange={(e) =>
-                  setHydro({ ...hydro, temperature_c: Number(e.target.value) })
+                  setHydro({ ...hydro, temperature_c: e.target.value })
                 }
               />
             </label>
@@ -1490,7 +1682,7 @@ export default function MagneticHydrothermalLab({
                 min="0.01"
                 value={hydro.hold_time_h}
                 onChange={(e) =>
-                  setHydro({ ...hydro, hold_time_h: Number(e.target.value) })
+                  setHydro({ ...hydro, hold_time_h: e.target.value })
                 }
               />
             </label>
@@ -1503,7 +1695,7 @@ export default function MagneticHydrothermalLab({
                 step="0.01"
                 value={hydro.fill_fraction}
                 onChange={(e) =>
-                  setHydro({ ...hydro, fill_fraction: Number(e.target.value) })
+                  setHydro({ ...hydro, fill_fraction: e.target.value })
                 }
               />
             </label>

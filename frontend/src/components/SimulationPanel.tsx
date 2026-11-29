@@ -12,10 +12,24 @@ type SimulationStatus = { phreeqc_installed: boolean; aqueous_equilibrium: boole
 export default function SimulationPanel({ onOpenExperiments, onOpenAnalysis, onDataChanged, experiments }: { onOpenExperiments: () => void; onOpenAnalysis: () => void; onDataChanged: () => Promise<void> | void; experiments:Experiment[] }) {
   const { t } = useLanguage();
   const [status, setStatus] = useState<SimulationStatus | null>(null);
+  const [statusLoading, setStatusLoading] = useState(true);
   const [error, setError] = useState('');
 
-  useEffect(() => { void api.simulationStatus().then(setStatus).catch(cause => setError(t(cause instanceof Error?cause.message:String(cause)))); }, []);
+  // 상태 조회가 끝나기 전에는 미설치로 단정하지 않는다. 로딩·실패·미설치를 구분해 실제 장비 상태를 보존한다.
+  useEffect(() => {
+    let active = true;
+    void api.simulationStatus().then(value => {
+      if (active) setStatus(value);
+    }).catch(cause => {
+      if (active) setError(cause instanceof Error ? cause.message : String(cause));
+    }).finally(() => {
+      if (active) setStatusLoading(false);
+    });
+    return () => { active = false; };
+  }, []);
   const ready = Boolean(status?.phreeqc_installed && status.aqueous_equilibrium);
+  const statusLabel = statusLoading ? t('CHECKING') : error ? t('CONNECTION FAILED') : ready ? t('LIVE · LOCAL') : t('NOT AVAILABLE');
+  const engineSource = status?.source === 'local Python environment' ? t('Local Python environment') : status?.source ?? t('Checking local API connection');
   const hasHistoricalAnalog = experiments.some(run=>run.method_version_id&&!run.demo&&experiments.filter(item=>item.method_version_id===run.method_version_id&&!item.demo&&['success','failure','partial_success','reference'].includes(item.status)).length>=3);
   const mixingRuns = experiments.filter(run=>!run.demo&&run.status!=='planned');
 
@@ -36,22 +50,22 @@ export default function SimulationPanel({ onOpenExperiments, onOpenAnalysis, onD
     {error && <div className="error" role="alert">{error}</div>}
 
     <section className="card simulation-flow-card">
-      <div className="card-head"><div><div className="card-title">{t('How a simulation runs')}</div><div className="card-sub">{t('Two local calculation engines are connected. Automatic handoff between process-stage models is not wired yet.')}</div></div><span className={`simulation-state-pill ${ready ? 'ready' : 'waiting'}`}>{ready ? t('LIVE · LOCAL') : t('CHECKING')}</span></div>
+      <div className="card-head"><div><div className="card-title">{t('How a simulation runs')}</div><div className="card-sub">{t('The workflow engine supports typed, source-checked handoffs between registered nodes. Automatic planning and complete process-simulator coverage are still limited.')}</div></div><span className={`simulation-state-pill ${ready ? 'ready' : 'waiting'}`}>{statusLabel}</span></div>
       <div className="simulation-flow">
         <article><span className="simulation-flow-icon"><FlaskConical size={18}/></span><small>01</small><b>{t('Experiment inputs')}</b><p>{t('Conditions and materials already recorded in the selected process run')}</p><em className="state-connected">{t('Reused from process record')}</em></article>
         <MoveRight className="simulation-flow-arrow" size={20}/>
-        <article className={ready ? 'is-live' : ''}><span className="simulation-flow-icon"><Beaker size={18}/></span><small>02</small><b>{t('Local chemistry engines')}</b><p>{status?.source ?? t('Checking local API connection')} · PHREEQC</p><em className={ready ? 'state-connected' : 'state-pending'}>{ready ? t('Executable on this Mac') : t('Not confirmed')}</em></article>
+        <article className={ready ? 'is-live' : ''}><span className="simulation-flow-icon"><Beaker size={18}/></span><small>02</small><b>{t('Local chemistry engines')}</b><p>{engineSource} · PHREEQC</p><em className={ready ? 'state-connected' : 'state-pending'}>{statusLoading ? t('CHECKING') : error ? t('CONNECTION FAILED') : ready ? t('Executable on this Mac') : t('NOT AVAILABLE')}</em></article>
         <MoveRight className="simulation-flow-arrow" size={20}/>
         <article><span className="simulation-flow-icon"><Activity size={18}/></span><small>03</small><b>{t('Estimate + assumptions')}</b><p>{t('Calculated result stays labeled as an estimate, separate from measurements')}</p><em className="state-connected">{t('Returned by API')}</em></article>
         <MoveRight className="simulation-flow-arrow" size={20}/>
-        <article><span className="simulation-flow-icon"><GitBranch size={18}/></span><small>04</small><b>{t('Pass into next process model')}</b><p>{t('Automatic stage-to-stage inputs and calibrated outcome prediction')}</p><em className="state-pending">{t('Not implemented')}</em></article>
+        <article><span className="simulation-flow-icon"><GitBranch size={18}/></span><small>04</small><b>{t('Pass into next process model')}</b><p>{t('Compatible typed outputs can move through the DAG; automatic process-plan assembly is limited.')}</p><em className="state-pending">{t('PARTIAL · DAG handoff')}</em></article>
       </div>
-      <div className="simulation-flow-note"><b>{t('What this means')}</b><span>{t('Ideal acid/base pH estimates and PHREEQC aqueous equilibrium calculations are available locally. They do not simulate synthesis growth or predict final yield, and stage-to-stage model handoff is not connected.')}</span></div>
+      <div className="simulation-flow-note"><b>{t('What this means')}</b><span>{t('PHREEQC and local estimates are available. Validated values can pass only between registered compatible workflow nodes; the app does not yet automatically select and assemble every simulation for a process or predict synthesis growth and final yield.')}</span></div>
     </section>
 
     <section className="simulation-tool-grid">
       <article className="card simulation-tool-card active-tool">
-        <header><span className="tool-icon"><Beaker size={18}/></span><span className={`simulation-state-pill ${ready ? 'ready' : 'waiting'}`}>{ready ? t('RUNNABLE') : t('CHECKING')}</span></header>
+        <header><span className="tool-icon"><Beaker size={18}/></span><span className={`simulation-state-pill ${ready ? 'ready' : 'waiting'}`}>{statusLoading ? t('CHECKING') : error ? t('CONNECTION FAILED') : ready ? t('RUNNABLE') : t('NOT AVAILABLE')}</span></header>
         <h3>{t('PHREEQC aqueous speciation')}</h3>
         <p>{t('Reads pH, temperature, and supported dissolved-element totals from the selected process run. Missing inputs are reported instead of replaced with defaults.')}</p>
         <div className="simulation-tool-meta"><span>{t('Model')}: <b>{'PHREEQC 3 / phreeqc.dat'}</b></span><span>{t('Compute')}: <b>{t('Local Python · deterministic')}</b></span></div>
@@ -70,12 +84,12 @@ export default function SimulationPanel({ onOpenExperiments, onOpenAnalysis, onD
       <article className="card simulation-tool-card planned-tool">
         <header><span className="tool-icon"><CircleDashed size={18}/></span><span className="simulation-state-pill waiting">{t('NOT CONNECTED')}</span></header>
         <h3>{t('Chained process simulators')}</h3>
-        <p>{t('No executable step graph currently transfers calculated values between separate simulation engines.')}</p>
+        <p>{t('Typed DAG handoff is available for registered compatible tools. Automatic selection and assembly of a full process-specific simulator chain is still in progress.')}</p>
       </article>
     </section>
 
     <MagneticHydrothermalLab experiments={mixingRuns} />
-    <SolutionMixingReadiness experiments={mixingRuns} openfoamInstalled={Boolean(status?.openfoam_installed)} mixerTutorialVerified={Boolean(status?.openfoam_template_available ?? status?.openfoam_mixer_tutorial_verified)} openfoamVersion={status?.openfoam_version??null}/>
+    <SolutionMixingReadiness experiments={mixingRuns} statusLoading={statusLoading} statusError={Boolean(error)} openfoamInstalled={status?.openfoam_installed ?? null} mixerTutorialVerified={status ? Boolean(status.openfoam_template_available ?? status.openfoam_mixer_tutorial_verified) : null} openfoamVersion={status?.openfoam_version??null}/>
     <MaterialDataReview experiments={mixingRuns} onOpenExperiments={onOpenExperiments} onDataChanged={onDataChanged}/>
 
     <HistoricalOutcomeSimulator experiments={experiments}/>
@@ -85,7 +99,7 @@ export default function SimulationPanel({ onOpenExperiments, onOpenAnalysis, onD
   </div>;
 }
 
-function SolutionMixingReadiness({experiments,openfoamInstalled,mixerTutorialVerified,openfoamVersion}:{experiments:Experiment[];openfoamInstalled:boolean;mixerTutorialVerified:boolean;openfoamVersion:string|null}) {
+function SolutionMixingReadiness({experiments,statusLoading,statusError,openfoamInstalled,mixerTutorialVerified,openfoamVersion}:{experiments:Experiment[];statusLoading:boolean;statusError:boolean;openfoamInstalled:boolean|null;mixerTutorialVerified:boolean|null;openfoamVersion:string|null}) {
   const {t}=useLanguage();
   const [selectedId,setSelectedId]=useState<number|null>(null);
   const selected=experiments.find(run=>run.id===selectedId)??experiments[0];
@@ -100,10 +114,10 @@ function SolutionMixingReadiness({experiments,openfoamInstalled,mixerTutorialVer
   const present=checks.map(([label,pattern])=>({label,found:vars.some(item=>pattern.test(`${item.name} ${item.unit}`))}));
   const readyCount=present.filter(item=>item.found).length;
   return <section className="card solution-mixing-card">
-    <div className="card-head"><div><div className="card-title"><Waves size={16}/>{t('Solution mixing and reaction pathway')}</div><div className="card-sub">{t('A real liquid mixture needs flow, local concentration, chemistry, and particle formation to be treated as separate linked models.')}</div></div><span className={`simulation-state-pill ${openfoamInstalled?'ready':'waiting'}`}>{mixerTutorialVerified?`${t('MIXER TEMPLATE AVAILABLE')} · OpenFOAM ${openfoamVersion??''}`:openfoamInstalled?`${t('INSTALLED IN LOCAL VM')} · OpenFOAM ${openfoamVersion??''}`:t('FLOW MODEL NOT INSTALLED')}</span></div>
+    <div className="card-head"><div><div className="card-title"><Waves size={16}/>{t('Solution mixing and reaction pathway')}</div><div className="card-sub">{t('A real liquid mixture needs flow, local concentration, chemistry, and particle formation to be treated as separate linked models.')}</div></div><span className={`simulation-state-pill ${openfoamInstalled?'ready':'waiting'}`}>{statusLoading?t('CHECKING'):statusError?t('CONNECTION FAILED'):mixerTutorialVerified?`${t('MIXER TEMPLATE AVAILABLE')} · OpenFOAM ${openfoamVersion??''}`:openfoamInstalled?`${t('INSTALLED IN LOCAL VM')} · OpenFOAM ${openfoamVersion??''}`:t('FLOW MODEL NOT INSTALLED')}</span></div>
     {selected&&<label className="process-simulation-source">{t('Source experiment')}<select value={selected.id} onChange={event=>setSelectedId(Number(event.target.value))}>{experiments.map(run=><option key={run.id} value={run.id}>{run.code} · {run.name} · {run.method_name??run.target}</option>)}</select></label>}
     <div className="mixing-stage-grid">
-      <article><small>01</small><b>{t('Tank-scale flow')}</b><span>{t('Circulation, dead zones, impeller flow')}</span><em className={openfoamInstalled?'state-connected':'state-pending'}>{mixerTutorialVerified?t('OpenFOAM mixer template is available; experiment case is not connected'):openfoamInstalled?t('Installed in VM; mixer case is not connected'):`OpenFOAM · ${t('not installed')}`}</em></article>
+      <article><small>01</small><b>{t('Tank-scale flow')}</b><span>{t('Circulation, dead zones, impeller flow')}</span><em className={openfoamInstalled?'state-connected':'state-pending'}>{statusLoading?t('CHECKING'):statusError?t('CONNECTION FAILED'):mixerTutorialVerified?t('OpenFOAM mixer template is available; experiment case is not connected'):openfoamInstalled?t('Installed in VM; mixer case is not connected'):`OpenFOAM · ${t('not installed')}`}</em></article>
       <article><small>02</small><b>{t('Feed mixing')}</b><span>{t('Concentration gradients and mixing time')}</span><em className="state-pending">CFD + scalar transport</em></article>
       <article className="mixing-chemistry"><small>03</small><b>{t('Aqueous chemistry')}</b><span>{t('Speciation and saturation from the bulk chemistry')}</span><em className="state-connected">PHREEQC · {t('connected separately')}</em></article>
       <article><small>04</small><b>{t('Precipitation and growth')}</b><span>{t('Nucleation, particle growth, aggregation')}</span><em className="state-pending">{t('system-specific rate data needed')}</em></article>
