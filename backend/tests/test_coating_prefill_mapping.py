@@ -74,6 +74,10 @@ def test_saved_recipe_maps_stages_and_reports_only_measured_input_gaps():
     dependencies = {item["field"]: item for item in result["dependency_plan"]}
     assert dependencies["substrate_length_mm"]["action_en"].startswith("Measure the substrate length")
     assert dependencies["drying_mass_transfer_m_s"]["auto_run"] is False
+    model_omitted_dry_time = {**_mapping(), "bindings": [item for item in _mapping()["bindings"] if item["target"] != "drying_duration_s"]}
+    recovered = apply_gemma_coating_map(_user_recipe(), model_omitted_dry_time, coating_cycles=5)
+    assert recovered["simulation_inputs"]["drying_duration_s"] == 300.0
+    assert recovered["provenance"]["drying_duration_s"]["mapping"] == "saved_record_label_fallback"
 
 
 def test_coating_mapper_uses_bounded_output_and_keeps_sources_in_server_record(monkeypatch):

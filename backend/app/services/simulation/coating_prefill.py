@@ -217,6 +217,24 @@ def apply_gemma_coating_map(record: dict, mapping: dict, coating_cycles: int = 5
                     stage[target] = normalized
                     stage[target + "_source"] = f"steps[{si}].variables[{vi}].value"
                     mapped_paths.add(stage[target + "_source"])
+    # A clearly named drying temperature/time is safe to recover from its exact saved field if Gemma omits it.
+    for si, step in enumerate(record.get("steps", [])):
+        if not re.search(r"dry|desicc|건조", str(step.get("name", "")), re.I):
+            continue
+        for vi, variable in enumerate(step.get("variables", [])):
+            label = str(variable.get("name", ""))
+            for target, pattern in (("drying_temperature_c", r"temperature|temp|온도"), ("drying_duration_s", r"duration|time|시간|지속")):
+                if inputs[target] is not None or not re.search(pattern, label, re.I):
+                    continue
+                path = f"steps[{si}].variables[{vi}].value"
+                source = _source(record, path)
+                if source is None:
+                    continue
+                value, unit, _ = source
+                normalized = _normalize(target, value, unit)
+                if normalized is not None:
+                    inputs[target] = normalized
+                    provenance[target] = {"source": path, "original_value": value, "unit": unit, "mapping": "saved_record_label_fallback"}
     inputs["spin_program"] = []
     for (step_index, stage_index), stage in sorted(spin_steps.items()):
         if "spin_rpm" in stage and "spin_duration_s" in stage:
