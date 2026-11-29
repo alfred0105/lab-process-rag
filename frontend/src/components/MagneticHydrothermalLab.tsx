@@ -1885,61 +1885,64 @@ export default function MagneticHydrothermalLab({
           </p>
         </article>
       </div>
-      <article className="simulation-model-card literature-growth-card">
-        <div>
+      <details className="simulation-model-card literature-growth-card literature-growth-disclosure">
+        <summary>
           <h3>{t("Material-specific literature model example · ZnO")}</h3>
+          <p>{t("Optional material-specific reference model; open only when reviewing that example.")}</p>
+        </summary>
+        <div className="literature-growth-body">
           <p>
             {t(
               "An optional material plugin example, not the default for this general research platform. This only plots a published ZnO nanorod-array reference; it does not predict your sample.",
             )}
           </p>
-        </div>
-        <label className="simulation-param">
-          <span>{t("Reference growth time")} h · 0–8 h</span>
-          <input
-            type="number"
-            min="0"
-            max="8"
-            step="0.25"
-            value={growthTime}
-            onChange={(e) => setGrowthTime(Number(e.target.value))}
-          />
-        </label>
-        <button
-          className="button outline"
-          disabled={!!busy}
-          onClick={() => void run("growth")}
-        >
-          {busy === "growth"
-            ? t("Calculating…")
-            : t("Show published reference point")}
-        </button>
-        {growthResult && (
-          <div className="simulation-result-grid">
-            <div>
-              <small>{t("Published array-layer length reference")}</small>
-              <b>
-                {growthResult.results.reported_array_layer_length_um_reference.toFixed(
-                  3,
-                )}{" "}
-                μm
-              </b>
+          <label className="simulation-param">
+            <span>{t("Reference growth time")} h · 0–8 h</span>
+            <input
+              type="number"
+              min="0"
+              max="8"
+              step="0.25"
+              value={growthTime}
+              onChange={(e) => setGrowthTime(Number(e.target.value))}
+            />
+          </label>
+          <button
+            className="button outline"
+            disabled={!!busy}
+            onClick={() => void run("growth")}
+          >
+            {busy === "growth"
+              ? t("Calculating…")
+              : t("Show published reference point")}
+          </button>
+          {growthResult && (
+            <div className="simulation-result-grid">
+              <div>
+                <small>{t("Published array-layer length reference")}</small>
+                <b>
+                  {growthResult.results.reported_array_layer_length_um_reference.toFixed(
+                    3,
+                  )}{" "}
+                  μm
+                </b>
+              </div>
+              <div>
+                <small>{t("Reported rate")}</small>
+                <b>5.5 nm/min</b>
+              </div>
+              <a href={growthResult.source.url} target="_blank" rel="noreferrer">
+                {t("Open source paper")} ↗
+              </a>
             </div>
-            <div>
-              <small>{t("Reported rate")}</small>
-              <b>5.5 nm/min</b>
-            </div>
-            <a href={growthResult.source.url} target="_blank" rel="noreferrer">
-              {t("Open source paper")} ↗
-            </a>
-          </div>
-        )}
-        <p className="simulation-caveat">
-          {t(
-            "The source reports array-layer length/thickness and an approximate growth rate for its own experiment. It does not provide a universal growth law or individual nanorod animation.",
           )}
-        </p>
-      </article>
+          <p className="simulation-caveat">
+            {t(
+              "The source reports array-layer length/thickness and an approximate growth rate for its own experiment. It does not provide a universal growth law or individual nanorod animation.",
+            )}
+          </p>
+        </div>
+      </details>
       {error && (
         <div className="error" role="alert">
           {error}

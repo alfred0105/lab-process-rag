@@ -100,6 +100,19 @@ test('simulation readiness localizes missing coating inputs in English', async (
   await expect.poll(() => enqueuedRequests).toBe(0);
 });
 
+test('material-specific ZnO literature reference stays collapsed in the general simulation view', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Playwright process canvas fixture/ }).click();
+  await page.locator('.app-workstation-sidebar .app-nav-item').filter({ hasText: '시뮬레이션' }).click();
+  const literature = page.locator('.literature-growth-disclosure');
+  await expect(literature).toBeVisible();
+  await expect(literature).not.toHaveAttribute('open', '');
+  await expect(literature).toContainText('재료별 문헌 참고 예시');
+  await literature.locator('summary').click();
+  await expect(literature).toHaveAttribute('open', '');
+  await expect(literature.getByRole('button', { name: '문헌 참고값 표시' })).toBeVisible();
+});
+
 test('saved coating process submits recorded inputs to the durable simulation planner', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('lab-process-language', 'en'));
   let planningInput: any;
