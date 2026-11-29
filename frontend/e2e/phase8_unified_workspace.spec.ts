@@ -122,10 +122,10 @@ test('saved coating process submits recorded inputs to the durable simulation pl
       dependency_plan: [], rejected_mappings: [], property_estimate: null, chemistry_estimate: null,
     }),
   }));
-  const workflow = { id: 902, topic_id: 1, experiment_id: 1, goal: 'spin coating process simulation and film drying', status: 'QUEUED', cancel_requested: false, nodes: [
+  const workflow = { id: 902, topic_id: 1, experiment_id: 1, goal: 'spin coating process simulation and film drying', status: 'COMPLETED', cancel_requested: false, nodes: [
     { id: 1, key: 'validate_record', tool_id: 'experiment.data_quality.v1', depends_on: [], status: 'COMPLETED', attempt: 1, error_code: '', error: '', output: {}, result_id: null },
-    { id: 2, key: 'spin_coating', tool_id: 'coating.spin.ebp.v1', depends_on: ['validate_record'], status: 'COMPLETED', attempt: 1, error_code: '', error: '', output: { result: { results: { end_of_spin_wet_thickness_um: 2.5 } } }, result_id: 901 },
-    { id: 3, key: 'film_drying', tool_id: 'coating.drying.solvent.v1', depends_on: ['spin_coating'], status: 'COMPLETED', attempt: 1, error_code: '', error: '', output: { result: { results: { nominal_nonvolatile_thickness_um: 0.1 } } }, result_id: 902 },
+    { id: 2, key: 'spin_coating', tool_id: 'coating.spin.ebp.v1', depends_on: ['validate_record'], status: 'COMPLETED', attempt: 1, error_code: '', error: '', output: { result: { inputs: { spin_time_s: 35 }, results: { end_of_spin_wet_thickness_um: 2.5, single_cycle_nominal_dry_thickness_um: 0.1, cycles_nominal_dry_thickness_um: 0.2, thickness_time_curve: [{ wet_thickness_um: 3 }, { wet_thickness_um: 2.5 }] }, limitations: [] } }, result_id: 901 },
+    { id: 3, key: 'film_drying', tool_id: 'coating.drying.solvent.v1', depends_on: ['spin_coating'], status: 'COMPLETED', attempt: 1, error_code: '', error: '', output: { result: { results: { estimated_drying_time_s: 300, nominal_nonvolatile_thickness_um: 0.1, curve: [{ time_s: 0, film_thickness_um: 2.5 }, { time_s: 300, film_thickness_um: 0.1 }] }, limitations: [], sources: [] } }, result_id: 902 },
   ] };
   await page.route('**/api/workflows/plan', async route => {
     const body = route.request().postDataJSON();
@@ -139,7 +139,13 @@ test('saved coating process submits recorded inputs to the durable simulation pl
       return;
     }
     queuedInput = body;
-    await route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ plan: {}, workflow }) });
+    const queuedWorkflow = { ...workflow, status: 'QUEUED', nodes: workflow.nodes.map(node => ({ ...node, status: 'QUEUED', output: undefined })) };
+    await route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ plan: {}, workflow: queuedWorkflow }) });
+  });
+  let workflowPolls = 0;
+  await page.route('**/api/workflows/902**', async route => {
+    workflowPolls += 1;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(workflow) });
   });
   await page.route('**/api/simulations/coating/spin', async route => { throw new Error('Saved runs must use the durable workflow DAG.'); });
   await page.route('**/api/simulations/coating/drying', async route => { throw new Error('Saved runs must use the durable workflow DAG.'); });
@@ -153,7 +159,11 @@ test('saved coating process submits recorded inputs to the durable simulation pl
   await page.getByRole('button', { name: 'Run available linked simulations' }).click();
   await expect.poll(() => planningInput).not.toBeUndefined();
   await expect.poll(() => queuedInput).not.toBeUndefined();
-  await expect(page.locator('.simulation-source-summary ol li').filter({ hasText: '스핀 코팅' })).toContainText('waiting');
+  await expect.poll(() => workflowPolls).toBeGreaterThan(0);
+  const workflowSummary = page.locator('.simulation-source-summary').filter({ hasText: 'Linked simulation workflow' });
+  await expect(workflowSummary).toContainText('2.500 μm 습윤막');
+  await expect(workflowSummary).toContainText('0.1000 μm 명목 건조막');
+  await expect(page.locator('.simulation-result-grid').last()).toBeVisible();
   await expect.poll(() => planningInput?.simulation_inputs?.drying?.duration_s).toBe(300);
   expect(planningInput.simulation_inputs.spin.coating_cycles).toBe(2);
   expect(planningInput.simulation_inputs.drying.solvents).toEqual([{ solvent_id: 'ethanol', volume_fraction: 1 }]);

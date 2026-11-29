@@ -662,7 +662,8 @@ export default function MagneticHydrothermalLab({
           status:"waiting",
         })));
         setCoatingWorkflow([...stages]);
-        for (let attempt=0;attempt<20&&!(["COMPLETED","PARTIAL","FAILED","CANCELLED","REQUIRES_REVIEW"].includes(workflow.status));attempt++) {
+        // 여러 Worker 단계가 직렬 실행될 수 있어 10초 제한으로 완료값을 놓치지 않도록 조회한다.
+        for (let attempt=0;attempt<120&&!(["COMPLETED","PARTIAL","FAILED","CANCELLED","REQUIRES_REVIEW"].includes(workflow.status));attempt++) {
           await new Promise(resolve=>window.setTimeout(resolve,500));
           workflow=await getWorkflow(workflow.id,sourceRun.topic_id);
         }
