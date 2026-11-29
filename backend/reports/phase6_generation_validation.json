@@ -20,7 +20,7 @@
   "generated_citations": [
     "paper:1/chunk:1/page:1"
   ],
-  "generation_latency_ms": 2445.224416995188,
+  "generation_latency_ms": 2529.5616250950843,
   "explanation_evidence_count": 1,
   "citation_validation": "accepted only when structured output echoes the locked action and exact DB-resolved citation; otherwise safe fallback",
   "cache_bytes": 103907328,
@@ -30,8 +30,8 @@
     "uncached_tokens": 82,
     "cached_kv_bytes": 97484800,
     "uncached_kv_bytes": 0,
-    "cached_generation_ms": 2310.2433330059284,
-    "uncached_generation_ms": 13725.783999994746
+    "cached_generation_ms": 2302.866583922878,
+    "uncached_generation_ms": 13434.127249987796
   },
   "request_review_scenario": {
     "final_safe_action": "REQUEST_REVIEW",
@@ -56,7 +56,7 @@
     "GENERATED_DECISION_GROUNDED_FULL_PREFILL_KV_REUSE"
   ],
   "workflow_triggered": false,
-  "elapsed_ms": 33609.46900000272,
+  "elapsed_ms": 32664.58395891823,
   "access_control": "LOCAL_SINGLE_USER_LOOPBACK_PEER",
   "limitations": [
     "All database rows and PDF excerpt in this isolated test are fabricated test fixtures.",

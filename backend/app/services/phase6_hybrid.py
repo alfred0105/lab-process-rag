@@ -396,16 +396,16 @@ class SharedTransformerBackbone:
         cache_position = torch.arange(input_ids.shape[1], device=input_ids.device)
         position_ids = cache_position.unsqueeze(0)
         mask = create_causal_mask(
-            config=core.config, input_embeds=input_embeds, attention_mask=attention_mask,
-            cache_position=cache_position, past_key_values=past, position_ids=position_ids,
+            config=core.config, inputs_embeds=input_embeds, attention_mask=attention_mask,
+            cache=past, position_ids=position_ids,
         )
         position_embeddings = core.rotary_emb(input_embeds, position_ids)
         hidden = input_embeds
         snapshots: dict[int, Any] = {}
         for layer_index, layer in enumerate(core.layers, start=1):
             hidden = layer(
-                hidden, attention_mask=mask, position_ids=position_ids, past_key_values=past,
-                use_cache=use_cache, cache_position=cache_position, position_embeddings=position_embeddings,
+                hidden, attention_mask=mask, position_ids=position_ids, cache=past,
+                use_cache=use_cache, position_embeddings=position_embeddings,
             )
             if layer_index in capture_layers:
                 snapshots[layer_index] = core.norm(hidden[:, -1, :])
@@ -428,14 +428,14 @@ class SharedTransformerBackbone:
         embeds = core.embed_tokens(input_ids)
         cache_position = torch.arange(input_ids.shape[1], device=input_ids.device)
         position_ids = cache_position.unsqueeze(0)
-        mask = create_causal_mask(config=core.config, input_embeds=embeds, attention_mask=attention_mask,
-                                  cache_position=cache_position, past_key_values=None, position_ids=position_ids)
+        mask = create_causal_mask(config=core.config, inputs_embeds=embeds, attention_mask=attention_mask,
+                                  cache=None, position_ids=position_ids)
         position_embeddings = core.rotary_emb(embeds, position_ids)
         hidden = embeds
         traces = []
         for layer_index, layer in enumerate(core.layers, start=1):
-            hidden = layer(hidden, attention_mask=mask, position_ids=position_ids, past_key_values=None,
-                           use_cache=False, cache_position=cache_position, position_embeddings=position_embeddings)
+            hidden = layer(hidden, attention_mask=mask, position_ids=position_ids, cache=None,
+                           use_cache=False, position_embeddings=position_embeddings)
             if layer_index not in self.exit_layers:
                 continue
             state = core.norm(hidden[:, -1, :])
@@ -490,7 +490,7 @@ class SharedTransformerBackbone:
         attention_mask = encoded.get("attention_mask", torch.ones_like(input_ids))
         with torch.inference_mode():
             full = self.model(input_ids=input_ids, attention_mask=attention_mask, use_cache=True, return_dict=True)
-            cache = full.past_key_values
+            cache = full.cache
             next_logits = full.logits[:, -1, :]
             generated = []
             stop_id = self.tokenizer.eos_token_id
@@ -501,8 +501,8 @@ class SharedTransformerBackbone:
                 if stop_id is not None and int(token[0, 0]) == stop_id:
                     break
                 mask = torch.cat([mask, mask.new_ones((mask.shape[0], 1))], dim=-1)
-                output = self.model(input_ids=token, attention_mask=mask, past_key_values=cache, use_cache=True, return_dict=True)
-                cache = output.past_key_values
+                output = self.model(input_ids=token, attention_mask=mask, cache=cache, use_cache=True, return_dict=True)
+                cache = output.cache
                 next_logits = output.logits[:, -1, :]
         if not generated:
             return "", 0, (time.perf_counter() - started) * 1000, 0
@@ -524,7 +524,13 @@ class SharedTransformerBackbone:
         KV state is only reused within this same generation request.
         """
         try:
+            import transformers
+            import transformers.tokenization_utils as tokenization_utils
             from lmformatenforcer import JsonSchemaParser
+            # LMF 0.11 imports this tokenizer base through a path removed in
+            # Transformers 5; restore only the legacy re-export it consumes.
+            if not hasattr(tokenization_utils, "PreTrainedTokenizerBase"):
+                tokenization_utils.PreTrainedTokenizerBase = transformers.PreTrainedTokenizerBase
             from lmformatenforcer.integrations.transformers import build_transformers_prefix_allowed_tokens_fn
         except ImportError as exc:
             raise Phase6Unavailable(
@@ -546,7 +552,7 @@ class SharedTransformerBackbone:
             )
         generated = output.sequences[0, input_ids.shape[1]:]
         text = self.tokenizer.decode(generated, skip_special_tokens=True)
-        cache = getattr(output, "past_key_values", None)
+        cache = getattr(output, "cache", None)
         cache_bytes = 0
         if cache is not None:
             cache_bytes = sum(

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import ipaddress
+import math
 import os
 from pathlib import Path
 from typing import Any
@@ -79,6 +80,8 @@ class HybridInferIn(BaseModel):
 def models():
     checkpoint_ready = _default_model_path().exists()
     artifact_status = "MISSING"
+    artifact_source_label = None
+    research_decision_ready = False
     try:
         import torch
         if _artifact_path().is_file():
@@ -88,6 +91,15 @@ def models():
                 "context_adapter_version": CONTEXT_ADAPTER_VERSION,
                 "action_mapping_version": "decision-actions-v1", "action_mapping": list(ACTIONS)}
             artifact_status = "COMPATIBLE" if artifact_is_compatible(artifact, expected) else "INCOMPATIBLE"
+            if artifact_status == "COMPATIBLE":
+                artifact_source_label = artifact.get("source_label")
+                confidence_threshold = artifact.get("final_confidence_threshold")
+                research_decision_ready = bool(
+                    artifact_source_label != "SYNTHETIC_SANDBOX"
+                    and isinstance(confidence_threshold, (int, float))
+                    and math.isfinite(confidence_threshold)
+                    and 0 <= confidence_threshold <= 1
+                )
     except ImportError:
         artifact_status = "OPTIONAL_RUNTIME_NOT_INSTALLED" if _artifact_path().is_file() else "MISSING"
     except Exception:
@@ -96,6 +108,8 @@ def models():
             "model_id": MODEL_ID, "revision": MODEL_REVISION,
             "checkpoint_path": str(_default_model_path()), "checkpoint_downloaded": checkpoint_ready,
             "decision_head_artifact": str(_artifact_path()), "decision_head_trained": artifact_status == "COMPATIBLE",
+            "decision_head_source_label": artifact_source_label,
+            "research_decision_ready": research_decision_ready,
             "decision_head_artifact_status": artifact_status, "context_adapter_version": CONTEXT_ADAPTER_VERSION,
             "license": "Apache-2.0", "workflow_triggered": False}
 
@@ -118,6 +132,8 @@ def runtime_status():
     model_status = models()
     return {"checkpoint_downloaded": _default_model_path().exists(),
             "decision_head_trained": model_status["decision_head_trained"],
+            "decision_head_source_label": model_status["decision_head_source_label"],
+            "research_decision_ready": model_status["research_decision_ready"],
             "decision_head_artifact_status": model_status["decision_head_artifact_status"],
             "mps_available": bool(torch.backends.mps.is_available()),
             "cuda_available": bool(torch.cuda.is_available()),

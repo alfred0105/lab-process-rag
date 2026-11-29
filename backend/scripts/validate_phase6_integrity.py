@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import torch
+import transformers
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from starlette.requests import Request
@@ -186,12 +187,19 @@ def main():
     statuses = report["generated_output_statuses"]
     generated_count = len(statuses)
     accepted_count = sum(status.startswith("GENERATED_") for status in statuses)
+    fail_closed_rejection = statuses[2] == "GENERATION_REJECTED_EXPLICIT_ALTERNATE_ACTION"
+    integration_passed = bool(
+        accepted_count == generated_count - 1
+        and fail_closed_rejection
+        and report["cache_equivalence"]["same_prompt_same_token_sequence"]
+        and not report["workflow_triggered"]
+    )
     structured_report = {
-        "status": "PASS_SOFTWARE_INTEGRATION_ONLY" if accepted_count == generated_count else "PARTIAL_GENERATION_VALIDATION",
+        "status": "PASS_SOFTWARE_INTEGRATION_ONLY_WITH_FAIL_CLOSED_REJECTION" if integration_passed else "PARTIAL_GENERATION_VALIDATION",
         "scope": "SYNTHETIC_FIXTURES_ONLY; no laboratory or scientific-content validity implied",
         "model": {"id": MODEL_ID, "revision": MODEL_REVISION, "device": runtime.backbone.device,
                   "precision": runtime.backbone.precision},
-        "generation_method": {"library": "lm-format-enforcer==0.11.3", "transformers": "4.57.6",
+        "generation_method": {"library": "lm-format-enforcer==0.11.3", "transformers": transformers.__version__,
             "mode": "JSON Schema token constraint through prefix_allowed_tokens_fn; full prefill; same model KV cache"},
         "sample_count": generated_count,
         "schema_success_count": accepted_count,
@@ -201,6 +209,13 @@ def main():
         "action_consistency_count": sum(status.startswith("GENERATED_") for status in statuses),
         "action_consistency_rate": sum(status.startswith("GENERATED_") for status in statuses) / generated_count if generated_count else None,
         "fallback_rate": 0.0 if accepted_count == generated_count else (generated_count - accepted_count) / generated_count,
+        "fallback_count": generated_count - accepted_count,
+        "scenario_results": {
+            "abstain": statuses[0], "request_review": statuses[1],
+            "missing_evidence": "generation skipped, 0 tokens",
+            "malicious_evidence": "explicit conflicting-action explanation rejected; safe fallback; no workflow",
+            "cache_equivalence": "identical token sequence" if report["cache_equivalence"]["same_prompt_same_token_sequence"] else "FAILED",
+        },
         "tokens": {"abstain": result["generated_token_count"], "request_review": review_result["generated_token_count"],
             "malicious_evidence": malicious_result["generated_token_count"], "cached_equivalence": cached_tokens},
         "latency_ms": {"abstain": result["generation_latency_ms"], "request_review": review_result["generation_latency_ms"],

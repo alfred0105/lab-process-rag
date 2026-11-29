@@ -283,6 +283,8 @@ class OllamaProvider(LLMProvider):
             {**item, "text": item["text"][: self.settings.evidence_chars_per_chunk]}
             for item in evidence_context[: self.settings.evidence_limit]
         ]
+        # 검색 문장과 사용자 데이터는 JSON 데이터 메시지에만 넣는다. 이 경로는 도구 호출을
+        # 제공하지 않으므로 문서에 적힌 명령문이 시스템 정책이나 실행 권한으로 승격되지 않는다.
         messages = [
             {"role": "system", "content": instruction},
             {

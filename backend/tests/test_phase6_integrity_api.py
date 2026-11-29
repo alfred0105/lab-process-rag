@@ -6,6 +6,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.db.database import Base
 from app.db.models import EvidenceChunk, Experiment, Paper, ResearchTopic
+from app.api import hybrid_decisions
 from app.api.hybrid_decisions import HybridInferIn, enforce_research_access, infer, resolve_topic_evidence, runtime_status
 
 
@@ -48,6 +49,36 @@ def test_runtime_status_reports_the_enforced_deployment_boundary(monkeypatch):
     multi_user = runtime_status()
     assert multi_user["deployment_mode"] == "AUTHENTICATED_MULTI_USER"
     assert multi_user["research_access_control"] == "AUTHENTICATION_REQUIRED"
+
+
+def test_synthetic_decision_head_is_not_reported_as_research_ready(monkeypatch, tmp_path):
+    torch = pytest.importorskip("torch")
+    from app.services.decision_head import ACTIONS
+    from app.services.phase6_hybrid import ARTIFACT_VERSION, CONTEXT_ADAPTER_VERSION, MODEL_ID, MODEL_REVISION
+
+    artifact_path = tmp_path / "head.pt"
+    artifact_path.touch()
+    artifact = {
+        "artifact_version": ARTIFACT_VERSION, "model_id": MODEL_ID, "model_revision": MODEL_REVISION,
+        "tokenizer_revision": MODEL_REVISION, "context_adapter_version": CONTEXT_ADAPTER_VERSION,
+        "action_mapping_version": "decision-actions-v1", "action_mapping": list(ACTIONS),
+        "head_layers": [28], "head_state_dict": {}, "training_group_ids": ["train"],
+        "calibration_group_ids": ["calibration"], "evaluation_group_ids": ["evaluation"],
+        "source_label": "SYNTHETIC_SANDBOX", "final_confidence_threshold": 0.5,
+    }
+    monkeypatch.setattr(hybrid_decisions, "_artifact_path", lambda: artifact_path)
+    monkeypatch.setattr(hybrid_decisions, "_default_model_path", lambda: tmp_path / "missing-model")
+    monkeypatch.setattr(torch, "load", lambda *_args, **_kwargs: artifact)
+
+    status = hybrid_decisions.models()
+
+    assert status["decision_head_trained"] is True
+    assert status["decision_head_source_label"] == "SYNTHETIC_SANDBOX"
+    assert status["research_decision_ready"] is False
+
+    artifact["source_label"] = "RESEARCHER_REVIEWED"
+    reviewed_status = hybrid_decisions.models()
+    assert reviewed_status["research_decision_ready"] is True
 
 
 @pytest.fixture
