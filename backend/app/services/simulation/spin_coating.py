@@ -30,7 +30,8 @@ def estimate_spin_coated_film(*, substrate_length_mm: float, substrate_width_mm:
         raise ValueError("기판 크기, 도포량, 액체 밀도·점도, 회전수, 회전 시간은 모두 0보다 커야 합니다.")
     if nonvolatile_volume_fraction is not None and (not math.isfinite(nonvolatile_volume_fraction) or not 0 < nonvolatile_volume_fraction <= 1):
         raise ValueError("비휘발 성분의 부피분율은 0 초과 1 이하여야 합니다.")
-    if not 1 <= int(coating_cycles) <= 30:
+    if (isinstance(coating_cycles, bool) or not isinstance(coating_cycles, int)
+            or not 1 <= coating_cycles <= 30):
         raise ValueError("코팅 횟수는 1–30회 범위여야 합니다.")
     area_m2 = substrate_length_mm * 1e-3 * substrate_width_mm * 1e-3
     initial_wet_m = dispensed_volume_ml * 1e-6 / area_m2

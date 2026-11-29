@@ -36,7 +36,7 @@ def simulate_film_drying(*, wet_thickness_um: float, solids_volume_fraction: flo
                          mass_transfer_m_s: float, duration_s: float = 3600.0) -> dict[str, Any]:
     if not math.isfinite(wet_thickness_um) or wet_thickness_um <= 0:
         raise ValueError("초기 습윤 막 두께는 0보다 커야 합니다.")
-    if not 0 < solids_volume_fraction < 1:
+    if not math.isfinite(solids_volume_fraction) or not 0 < solids_volume_fraction < 1:
         raise ValueError("고형분 부피분율은 0과 1 사이 값이어야 합니다.")
     if not math.isfinite(solid_molar_volume_m3_mol) or solid_molar_volume_m3_mol <= 0:
         raise ValueError("용질의 몰부피(m³/mol)가 필요합니다. 몰질량과 밀도를 알면 몰부피=몰질량/밀도로 계산하세요.")
@@ -44,6 +44,10 @@ def simulate_film_drying(*, wet_thickness_um: float, solids_volume_fraction: flo
         raise ValueError("용매는 1~4개를 선택하세요.")
     if not math.isfinite(temperature_c) or not math.isfinite(mass_transfer_m_s) or mass_transfer_m_s <= 0:
         raise ValueError("건조 온도와 양의 물질전달계수가 필요합니다.")
+    # 적분기의 샘플 수는 고정되어도 비현실적으로 긴 구간은 잘못된 입력과
+    # 모델 외삽을 감추므로, API 경계에서 유한한 실험 시간 범위로 제한한다.
+    if not math.isfinite(duration_s) or not 0 < duration_s <= 30 * 24 * 60 * 60:
+        raise ValueError("건조 계산 시간은 0초 초과 30일 이하여야 합니다.")
     T = temperature_c + 273.15
     if T <= 0:
         raise ValueError("온도는 절대영도보다 높아야 합니다.")
@@ -122,6 +126,8 @@ def simulate_thermal_cycle(*, ambient_temperature_c: float, anneal_temperature_c
     ramp_min = abs(anneal_temperature_c - ambient_temperature_c) / ramp_rate_c_min if ramp_rate_c_min > 0 else 0.0
     cool_min = abs(anneal_temperature_c - ambient_temperature_c) / cooling_rate_c_min if cooling_rate_c_min else 0.0
     total_min = ramp_min + hold_time_min + cool_min
+    if not math.isfinite(total_min):
+        raise ValueError("열처리 전체 시간이 유한한 값이어야 합니다.")
     curve = []
     if ramp_min == 0:
         # Preserve an actual setpoint step in the plotted schedule: same time,
@@ -146,7 +152,10 @@ def simulate_thermal_cycle(*, ambient_temperature_c: float, anneal_temperature_c
     kinetic_dose = None
     conversion = None
     if activation_energy_kj_mol is not None or pre_exponential_s_inv is not None:
-        if activation_energy_kj_mol is None or pre_exponential_s_inv is None or activation_energy_kj_mol <= 0 or pre_exponential_s_inv <= 0:
+        if (activation_energy_kj_mol is None or pre_exponential_s_inv is None
+                or not math.isfinite(activation_energy_kj_mol)
+                or not math.isfinite(pre_exponential_s_inv)
+                or activation_energy_kj_mol <= 0 or pre_exponential_s_inv <= 0):
             raise ValueError("Arrhenius 추정에는 양의 활성화에너지와 전지수인자가 모두 필요합니다.")
         dose = 0.0
         for a, b in zip(curve, curve[1:]):

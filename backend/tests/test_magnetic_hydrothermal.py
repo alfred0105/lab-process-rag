@@ -1,6 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 from app.main import app
+from app.services.simulation.film_postprocess import simulate_film_drying, simulate_thermal_cycle
 
 client=TestClient(app)
 
@@ -64,3 +65,34 @@ def test_spin_coating_refuses_unknown_material_physics_as_missing_values():
         'density_kg_m3':1000,'dynamic_viscosity_pa_s':0.01,'rpm':1000,
         'spin_time_s':30,'nonvolatile_volume_fraction':0,'coating_cycles':1})
     assert response.status_code==400
+
+def test_spin_coating_rejects_fractional_cycle_count_instead_of_truncating():
+    response=client.post('/api/simulations/coating/spin',json={
+        'substrate_length_mm':25,'substrate_width_mm':25,'dispensed_volume_ml':0.1,
+        'density_kg_m3':1000,'dynamic_viscosity_pa_s':0.01,'rpm':1000,
+        'spin_time_s':30,'coating_cycles':1.5})
+    assert response.status_code==400
+    assert '코팅 횟수' in response.json()['detail']
+
+def test_gemma_prefill_rejects_fractional_cycle_count_before_record_lookup():
+    response=client.post('/api/simulations/coating/prefill',json={
+        'experiment_id':999999,'coating_cycles':1.5})
+    assert response.status_code==400
+    assert '코팅 횟수' in response.json()['detail']
+
+def test_drying_rejects_nonfinite_or_unbounded_inputs_before_solver():
+    base={'wet_thickness_um':5,'solids_volume_fraction':0.1,
+          'solid_molar_volume_m3_mol':1e-4,'solvents':[{'solvent_id':'ethanol','volume_fraction':1}],
+          'temperature_c':25,'mass_transfer_m_s':0.001}
+    response=client.post('/api/simulations/coating/drying',json={**base,'duration_s':2592001})
+    assert response.status_code==400
+    with pytest.raises(ValueError,match='건조 계산 시간'):
+        simulate_film_drying(**base,duration_s=float('nan'))
+    with pytest.raises(ValueError,match='고형분 부피분율'):
+        simulate_film_drying(**{**base,'solids_volume_fraction':float('nan')})
+
+def test_thermal_cycle_rejects_nonfinite_arrhenius_parameters():
+    with pytest.raises(ValueError,match='Arrhenius'):
+        simulate_thermal_cycle(ambient_temperature_c=25,anneal_temperature_c=130,
+            ramp_rate_c_min=0,hold_time_min=5,activation_energy_kj_mol=float('nan'),
+            pre_exponential_s_inv=1e6)
