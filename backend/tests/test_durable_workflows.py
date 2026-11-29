@@ -15,6 +15,7 @@ from app.db.models import (
     ProcessStep,
     ProcessVariable,
     ResearchTopic,
+    SimulationRun,
     WorkflowNode,
     WorkflowRun,
 )
@@ -87,6 +88,43 @@ def test_durable_worker_executes_dag_and_persists_terminal_state(tmp_path,monkey
     assert [item.status for item in nodes]==["COMPLETED","COMPLETED"]
     assert [item.lease_generation for item in nodes]==[1,1]
     assert all(item.output_json is not None for item in nodes)
+    db.close();engine.dispose()
+
+
+def test_durable_worker_passes_simulated_wet_film_to_drying_with_verified_lineage(tmp_path,monkeypatch):
+    engine,sessions,db,topic,experiment=_db(tmp_path,monkeypatch)
+    flow=WorkflowRun(topic_id=topic.id,experiment_id=experiment.id,goal="linked spin coating and drying",status="QUEUED",graph_json={},created_at=utc_now_naive())
+    db.add(flow);db.flush()
+    spin={"substrate_length_mm":25,"substrate_width_mm":25,"dispensed_volume_ml":0.05,
+        "density_kg_m3":850,"dynamic_viscosity_pa_s":0.002,"coating_cycles":2,
+        "spin_program":[{"rpm":500,"duration_s":5},{"rpm":3000,"duration_s":30}]}
+    dry={"wet_thickness_um":{"$ref":{"node":"spin","path":"results.end_of_spin_wet_thickness_um",
+            "unit":"um","meaning":"end-of-spin wet-film thickness"}},
+        "solids_volume_fraction":0.04,"solid_molar_volume_m3_mol":0.0001,
+        "solvents":[{"solvent_id":"ethanol","volume_fraction":1}],"temperature_c":25,
+        "mass_transfer_m_s":0.001,"duration_s":120}
+    db.add_all([
+        WorkflowNode(workflow_id=flow.id,node_key="spin",tool_id="coating.spin.ebp.v1",dependency_keys=[],
+            input_json={"inputs":spin},created_at=utc_now_naive()),
+        WorkflowNode(workflow_id=flow.id,node_key="drying",tool_id="coating.drying.solvent.v1",dependency_keys=["spin"],
+            input_json={"inputs":dry},created_at=utc_now_naive()),
+    ])
+    db.commit();db.close()
+
+    assert worker.run_once("process-simulation-worker")
+    assert worker.run_once("process-simulation-worker")
+    db=sessions();saved_flow=db.query(WorkflowRun).one()
+    spin_node=db.query(WorkflowNode).filter_by(node_key="spin").one()
+    dry_node=db.query(WorkflowNode).filter_by(node_key="drying").one()
+    runs=db.query(SimulationRun).order_by(SimulationRun.id).all()
+    assert saved_flow.status=="COMPLETED"
+    assert [spin_node.status,dry_node.status]==["COMPLETED","COMPLETED"]
+    wet_um=spin_node.output_json["result"]["results"]["end_of_spin_wet_thickness_um"]
+    assert dry_node.input_json["inputs"]["wet_thickness_um"]["$ref"]["path"]=="results.end_of_spin_wet_thickness_um"
+    assert runs[1].input_json["wet_thickness_um"]==pytest.approx(wet_um)
+    assert dry_node.output_json["handoff_provenance"][0]["source_id"]==f"simulation-run:{runs[0].id}:results.end_of_spin_wet_thickness_um"
+    assert dry_node.output_json["handoff_provenance"][0]["value"]==pytest.approx(wet_um)
+    assert len(runs)==2 and all(item.status=="completed" for item in runs)
     db.close();engine.dispose()
 
 

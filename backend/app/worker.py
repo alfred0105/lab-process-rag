@@ -32,7 +32,7 @@ from app.services.artifacts import artifact_manifest, read_contained_file
 from app.services.scientific_data import classify_analysis_source, make_observation
 from app.services.simulation.openfoam_runner import run_openfoam
 from app.services.simulation.cache import phreeqc_cache_identity, typed_phreeqc_outputs
-from app.services.tool_adapters import MaterialAnalysisAdapter, PHREEQCAdapter
+from app.services.tool_adapters import MaterialAnalysisAdapter, PHREEQCAdapter, ProcessSimulationAdapter
 from app.services.typed_values import convert_declared_value
 from app.services.tool_registry import ResultValidator, ToolRegistry, ValidationGate
 
@@ -284,8 +284,10 @@ def _validate_persisted_simulation_source(db, typed, workflow):
             or typed.get("tool_version")!=provenance.get("tool_version")
             or typed.get("database_sha256")!=result.get("database_sha256")):
         return False
-    suffix=parts[2]; value=None
-    if suffix in result: value=result[suffix]
+    suffix=parts[2]; value=result
+    for segment in suffix.split("."):
+        value=value.get(segment) if isinstance(value,dict) else None
+    if value is None and suffix in result: value=result[suffix]
     elif suffix.startswith("si:"):
         phase=suffix[3:]
         row=next((item for item in result.get("saturation_indices",[]) if item.get("phase")==phase),None)
@@ -456,6 +458,15 @@ def _execute_node(node_id:int,worker_id:str,generation:int,lease:Lease):
                     validation=adapter.validate_outputs(output)
                     if not validation.get("valid"): raise ValueError(f"phreeqc_output_invalid:{validation.get('reason')}")
                     output={"result":output,"validation":validation}; result_type="simulation"
+        elif node.tool_id.startswith("coating."):
+            adapter=ProcessSimulationAdapter(node.tool_id)
+            inputs=adapter.validate_inputs(resolved_inputs.get("inputs",{}))
+            prepared=adapter.prepare(inputs)
+            lease.check()
+            output=_run_with_limits(node.timeout_seconds,lease,lambda:adapter.execute(prepared))
+            validation=adapter.validate_outputs(output)
+            if not validation.get("valid"): raise ValueError(f"process_simulation_output_invalid:{validation.get('reason')}")
+            result_type="process_simulation"
         else: raise ValueError(f"tool_not_supported_by_worker:{node.tool_id}")
 
         lease.check()
@@ -504,6 +515,44 @@ def _execute_node(node_id:int,worker_id:str,generation:int,lease:Lease):
                 if not simulation or simulation.status!="completed": raise RuntimeError("cached_PHREEQC_result_disappeared")
                 _link_simulation_to_node(db,current,simulation,reused=True)
                 current.output_json["handoff_provenance"]=handoff
+        elif current.tool_id.startswith("coating."):
+            definition=ToolRegistry().get(current.tool_id)
+            if not definition: raise ValueError("process_simulation_tool_not_registered")
+            process_step_id=(current.input_json or {}).get("process_step_id")
+            experiment=db.get(Experiment,workflow.experiment_id)
+            if process_step_id is not None and (not experiment or process_step_id not in {step.id for step in experiment.steps}):
+                raise ValueError("process_simulation_step_out_of_scope")
+            finished=utcnow()
+            simulation=SimulationRun(experiment_id=workflow.experiment_id,process_step_id=process_step_id,
+                model_id=current.tool_id,status="completed",input_json=resolved_inputs.get("inputs",{}),
+                result_json={**output,"provenance":{"source_type":"SIMULATION","tool_id":current.tool_id,
+                    "tool_version":definition.version,"algorithm_version":definition.version,"topic_id":workflow.topic_id,
+                    "experiment_id":workflow.experiment_id,"process_step_id":process_step_id,"workflow_id":workflow.id,
+                    "validation":ResultValidator.validate(definition,output),"review_status":"COMPUTED",
+                    "parent_data_ids":[f"experiment:{workflow.experiment_id}"]+([f"process-step:{process_step_id}"] if process_step_id else [])+
+                        [item["source_id"] for item in handoff]}},
+                started_at=node.started_at or finished,finished_at=finished,log_text="Completed by durable process-simulation DAG Worker.")
+            db.add(simulation);db.flush()
+            result_paths={
+                "coating.spin.ebp.v1":{"results.end_of_spin_wet_thickness_um":("um","end-of-spin wet-film thickness")},
+                "coating.drying.solvent.v1":{"results.nominal_nonvolatile_thickness_um":("um","nominal nonvolatile film thickness"),
+                    "results.estimated_drying_time_s":("s","estimated drying threshold time")},
+                "coating.thermal.profile.v1":{"results.total_cycle_min":("min","programmed thermal cycle duration")},
+            }
+            typed_outputs={}
+            for path,(unit,meaning) in result_paths[current.tool_id].items():
+                value=output
+                for segment in path.split("."):
+                    value=value.get(segment) if isinstance(value,dict) else None
+                if isinstance(value,(int,float)) and not isinstance(value,bool) and math.isfinite(float(value)):
+                    typed_outputs[path]={"value":value,"unit":unit,"meaning":meaning,"source_type":"SIMULATION",
+                        "source_id":f"simulation-run:{simulation.id}:{path}","validation_status":"NUMERICALLY_VALID",
+                        "review_status":"COMPUTED","tool_id":current.tool_id,"tool_version":definition.version,
+                        "database_sha256":None,"uncertainty":None,"parent_data_ids":simulation.result_json["provenance"]["parent_data_ids"]}
+            current.result_type="simulation_run";current.result_id=simulation.id
+            current.output_json={"simulation_run_id":simulation.id,"result":output,
+                "validation":simulation.result_json["provenance"]["validation"],"source_type":"SIMULATION",
+                "typed_outputs":typed_outputs,"handoff_provenance":handoff,"review_status":"COMPUTED"}
         elif current.tool_id=="experiment.data_quality.v1":
             current.output_json={**output,"typed_outputs":{},"handoff_provenance":handoff}; current.result_type=result_type
         quality_needs_review=current.tool_id=="experiment.data_quality.v1" and (current.output_json or {}).get("issue_count",0)>0

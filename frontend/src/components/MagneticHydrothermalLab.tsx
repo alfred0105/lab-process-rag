@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Activity, Beaker, Waves } from "lucide-react";
-import { api, filmApi } from "../api/client";
+import { api, filmApi, getWorkflow, planWorkflow } from "../api/client";
 import { useLanguage } from "../language";
 import type { Experiment } from "../types";
 
@@ -610,6 +610,86 @@ export default function MagneticHydrothermalLab({
     let spinOutput: any = null;
     let dryingInputs: Record<string, unknown> | undefined;
     let thermalInputs: Record<string, unknown> | undefined;
+    // 저장 실험에서는 planner가 기록된 입력으로 durable DAG를 만들고,
+    // Worker가 각 모델을 실행·저장한 뒤 typed output을 다음 모델로 전달한다.
+    if (sourceRun?.topic_id) {
+      const spinInputs={
+        substrate_length_mm:Number(coat.substrate_length_mm),
+        substrate_width_mm:Number(coat.substrate_width_mm),
+        dispensed_volume_ml:Number(coat.dispensed_volume_ml),
+        density_kg_m3:Number(coat.density_kg_m3),
+        dynamic_viscosity_pa_s:Number(coat.dynamic_viscosity_pa_s),
+        nonvolatile_volume_fraction:coat.nonvolatile_volume_fraction.trim()?Number(coat.nonvolatile_volume_fraction):undefined,
+        coating_cycles:Number(coat.coating_cycles),
+        spin_program:spinStages.map(stage=>({rpm:Number(stage.rpm),duration_s:Number(stage.duration_s)})),
+      };
+      const dryingTouched=Boolean(dry.solvent_id||dry.second_solvent_id||dry.solids_volume_fraction||dry.solid_molar_volume_m3_mol||dry.temperature_c||dry.mass_transfer_m_s||dry.duration_s);
+      const processStepIds={
+        spin:sourceRun.steps.find(step=>/spin|coat|회전|코팅/i.test(step.name))?.id??null,
+        drying:sourceRun.steps.find(step=>/dry|건조/i.test(step.name))?.id??null,
+        thermal:sourceRun.steps.find(step=>/anneal|heat|thermal|열처리|가열/i.test(step.name))?.id??null,
+      };
+      const dryingDraft=dryingTouched?{
+        solids_volume_fraction:dry.solids_volume_fraction.trim()?Number(dry.solids_volume_fraction):undefined,
+        solid_molar_volume_m3_mol:dry.solid_molar_volume_m3_mol.trim()?Number(dry.solid_molar_volume_m3_mol):undefined,
+        solvents:dry.second_solvent_id&&dry.solvent_fraction.trim()?[{solvent_id:dry.solvent_id,volume_fraction:Number(dry.solvent_fraction)},{solvent_id:dry.second_solvent_id,volume_fraction:1-Number(dry.solvent_fraction)}]:dry.solvent_id?[{solvent_id:dry.solvent_id,volume_fraction:1}]:undefined,
+        temperature_c:dry.temperature_c.trim()?Number(dry.temperature_c):undefined,
+        mass_transfer_m_s:dry.mass_transfer_m_s.trim()?Number(dry.mass_transfer_m_s):undefined,
+        duration_s:dry.duration_s.trim()?Number(dry.duration_s):undefined,
+      }:undefined;
+      const thermalTouched=Boolean(thermal.anneal_temperature_c||thermal.ramp_rate_c_min||thermal.hold_time_min);
+      const thermalDraft=thermalTouched?{
+        ambient_temperature_c:Number(thermal.ambient_temperature_c),
+        anneal_temperature_c:thermal.anneal_temperature_c.trim()?Number(thermal.anneal_temperature_c):undefined,
+        ramp_rate_c_min:thermal.ramp_rate_c_min.trim()?Number(thermal.ramp_rate_c_min):undefined,
+        hold_time_min:thermal.hold_time_min.trim()?Number(thermal.hold_time_min):undefined,
+        ...(thermal.cooling_rate_c_min.trim()?{cooling_rate_c_min:Number(thermal.cooling_rate_c_min)}:{}),
+      }:undefined;
+      const planning={topic_id:sourceRun.topic_id,experiment_id:sourceRun.id,goal:"spin coating process simulation and film drying",
+        simulation_inputs:{spin:spinInputs,...(dryingDraft?{drying:dryingDraft}:{}),...(thermalDraft?{thermal:thermalDraft}:{}),process_step_ids:processStepIds}};
+      try {
+        const preview=await planWorkflow(planning);
+        if ("workflow" in preview) throw new Error("계획 미리보기 응답 형식이 올바르지 않습니다.");
+        if (!preview.executable) {
+          stages.push({name:"스핀 코팅",status:"needs_input",missing:preview.missing_inputs});
+          setCoatingWorkflow(stages);setBusy("");return;
+        }
+        const queued=await planWorkflow({...planning,enqueue:true});
+        if (!("workflow" in queued) || !queued.workflow) throw new Error("DAG 작업을 대기열에 넣지 못했습니다.");
+        let workflow=queued.workflow;
+        // 장시간 계산의 진행 상태를 즉시 보여주며, 저장된 출력은 완료 후 아래에서 갱신한다.
+        stages.push(...workflow.nodes.filter(node=>node.tool_id.startsWith("coating.")).map(node=>({
+          name:node.tool_id==="coating.spin.ebp.v1"?"스핀 코팅":node.tool_id==="coating.drying.solvent.v1"?"용매 건조":"열처리 일정",
+          status:"waiting",
+        })));
+        setCoatingWorkflow([...stages]);
+        for (let attempt=0;attempt<20&&!(["COMPLETED","PARTIAL","FAILED","CANCELLED","REQUIRES_REVIEW"].includes(workflow.status));attempt++) {
+          await new Promise(resolve=>window.setTimeout(resolve,500));
+          workflow=await getWorkflow(workflow.id,sourceRun.topic_id);
+        }
+        for (const node of workflow.nodes) {
+          const result=(node.output as any)?.result;
+          if (node.tool_id==="coating.spin.ebp.v1"&&result) {
+            spinOutput=result;setCoatResult(result);
+            stages.push({name:"스핀 코팅",status:node.status==="COMPLETED"?"completed":"blocked",
+              result:node.status==="COMPLETED"?`${result.results.end_of_spin_wet_thickness_um.toPrecision(4)} μm 습윤막`:node.error});
+          } else if (node.tool_id==="coating.drying.solvent.v1"&&result) {
+            setDryResult(result);
+            stages.push({name:"용매 건조",status:node.status==="COMPLETED"?"completed":"blocked",
+              result:node.status==="COMPLETED"?`${result.results.nominal_nonvolatile_thickness_um.toPrecision(4)} μm 명목 건조막`:node.error});
+          } else if (node.tool_id==="coating.thermal.profile.v1"&&result) {
+            setThermalResult(result);
+            stages.push({name:"열처리 일정",status:node.status==="COMPLETED"?"completed":"blocked",
+              result:node.status==="COMPLETED"?`${result.results.total_cycle_min.toPrecision(4)}분 온도 프로파일`:node.error});
+          }
+        }
+        if (preview.missing_inputs.length) stages.push({name:"다음 단계에 필요한 입력",status:"needs_input",missing:preview.missing_inputs});
+        if (!["COMPLETED","PARTIAL"].includes(workflow.status)) stages.push({name:"DAG 실행 상태",status:"waiting",reason:`${workflow.status} · ${workflow.error||"Worker 처리 대기"}`});
+        setCoatingWorkflow(stages);setBusy("");return;
+      } catch (e) {
+        setError(e instanceof Error?e.message:String(e));setBusy("");return;
+      }
+    }
     const spinRequired = [
       "substrate_length_mm",
       "substrate_width_mm",

@@ -13,7 +13,8 @@ from app.services.workflow_planner import plan_workflow
 
 router=APIRouter()
 WORKFLOW_TOOLS={"experiment.data_quality.v1","xrd.local_peaks.v1","afm.plane_level_roughness.v1",
-    "microscopy.otsu_components.v1","phreeqc.aqueous_equilibrium.v1","phreeqc.aqueous_sweep.v1"}
+    "microscopy.otsu_components.v1","phreeqc.aqueous_equilibrium.v1","phreeqc.aqueous_sweep.v1",
+    "coating.spin.ebp.v1","coating.drying.solvent.v1","coating.thermal.profile.v1"}
 
 def _isolated_synthetic_test_mode() -> bool:
     """Permit synthetic workflow fixtures only with an explicit flag and temp DB."""
@@ -83,6 +84,10 @@ def create_workflow(payload:WorkflowCreateRequest,db:Session=Depends(get_db)):
         _check_references(node,by_key)
         if node.tool_id.startswith("openfoam."): raise HTTPException(422,"OpenFOAM runs must use the explicit geometry and approval API.")
         if node.tool_id.startswith("phreeqc.") and not node.approval_confirmed: raise HTTPException(409,{"reason":"explicit_calculation_approval_required"})
+        if node.tool_id.startswith("coating."):
+            step_id=node.inputs.get("process_step_id")
+            if step_id is not None and (isinstance(step_id,bool) or not isinstance(step_id,int) or step_id not in {step.id for step in experiment.steps}):
+                raise HTTPException(422,{"reason":"process_step_out_of_scope","node":node.key})
         if node.tool_id.startswith(("xrd.","afm.","microscopy.")):
             run_id=node.inputs.get("analysis_run_id")
             run=db.query(MaterialAnalysisRun).filter_by(id=run_id,topic_id=payload.topic_id,experiment_id=payload.experiment_id).first() if isinstance(run_id,int) else None

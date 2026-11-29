@@ -8,6 +8,57 @@ from __future__ import annotations
 from app.services.tool_registry import RuleBasedDecisionPolicy, ScientificStateBuilder
 
 
+def _plan_coating_process(inputs: dict) -> tuple[list[dict], list[str], list[str]]:
+    """조성·물성을 추정하지 않고 실제 입력된 코팅 단계만 DAG로 구성한다."""
+    from app.services.tool_adapters import ProcessSimulationAdapter
+
+    process_steps=inputs.get("process_step_ids") or {}
+    spin=inputs.get("spin")
+    try:
+        if not isinstance(spin,dict): raise ValueError("spin 입력 묶음이 필요합니다.")
+        ProcessSimulationAdapter("coating.spin.ebp.v1").validate_inputs(spin)
+    except (TypeError,ValueError) as exc:
+        return [],[str(exc)],[]
+    nodes=[{"key":"validate_record","tool_id":"experiment.data_quality.v1","depends_on":[],"inputs":{}},
+        {"key":"spin_coating","tool_id":"coating.spin.ebp.v1","depends_on":["validate_record"],
+         "inputs":{"inputs":spin,"process_step_id":process_steps.get("spin")}}]
+    missing=[]
+
+    drying=inputs.get("drying")
+    if drying is not None:
+        required=ProcessSimulationAdapter.REQUIRED["coating.drying.solvent.v1"]-{"wet_thickness_um"}
+        absent=required-set(drying if isinstance(drying,dict) else {})
+        missing.extend(f"건조 시뮬레이션 입력: {key}" for key in sorted(absent))
+        if isinstance(drying,dict) and not absent:
+            linked={**drying,"wet_thickness_um":{"$ref":{"node":"spin_coating",
+                "path":"results.end_of_spin_wet_thickness_um","unit":"um",
+                "meaning":"end-of-spin wet-film thickness"}}}
+            try:
+                ProcessSimulationAdapter("coating.drying.solvent.v1").validate_inputs(linked)
+            except (TypeError,ValueError) as exc:
+                missing.append(f"건조 입력 확인: {exc}")
+            else:
+                nodes.append({"key":"film_drying","tool_id":"coating.drying.solvent.v1","depends_on":["spin_coating"],
+                    "inputs":{"inputs":linked,"process_step_id":process_steps.get("drying")}})
+
+    thermal=inputs.get("thermal")
+    if thermal is not None:
+        required=ProcessSimulationAdapter.REQUIRED["coating.thermal.profile.v1"]
+        absent=required-set(thermal if isinstance(thermal,dict) else {})
+        missing.extend(f"열처리 프로파일 입력: {key}" for key in sorted(absent))
+        if isinstance(thermal,dict) and not absent:
+            try:
+                ProcessSimulationAdapter("coating.thermal.profile.v1").validate_inputs(thermal)
+            except (TypeError,ValueError) as exc:
+                missing.append(f"열처리 입력 확인: {exc}")
+            else:
+                nodes.append({"key":"thermal_profile","tool_id":"coating.thermal.profile.v1","depends_on":["validate_record"],
+                    "inputs":{"inputs":thermal,"process_step_id":process_steps.get("thermal")}})
+    reasons=["기록된 공정 입력만 사용합니다. 스핀 코팅의 습윤막 출력은 출처와 단위를 보존해 건조 모델로 전달합니다."]
+    if missing: reasons.append("값이 없는 후속 단계는 보류하고 실행 가능한 공정 단계만 계획했습니다.")
+    return nodes,missing,reasons
+
+
 def _action(decision: dict) -> str:
     return decision.get("action") or "ABSTAIN"
 
@@ -43,6 +94,23 @@ def plan_workflow(*, goal: str, record: dict, analysis_runs: list[dict],
         nodes = []
         selected_id = None
         selected = None
+    is_coating_workflow=any(term in goal_text for term in ("coating", "spin coat", "thin film", "코팅", "박막"))
+    coating_workflow_planned=False
+    if action!="GENERATE_EXPLANATION" and is_coating_workflow:
+        coating_workflow_planned=True
+        if not simulation_inputs:
+            action="REQUEST_DATA"
+            missing=["공정 기록에서 연결한 스핀 코팅 입력과 실행할 후속 단계의 조건"]
+            reasons=["기록되지 않은 기판 크기·용액 물성·용매 조성·승온 조건은 추정하지 않습니다."]
+        else:
+            nodes,missing,reasons=_plan_coating_process(simulation_inputs)
+            if nodes:
+                selected_id="coating.spin.ebp.v1"
+                action="RUN_SIMULATION"
+                executable=True
+            else:
+                action="REQUEST_DATA"
+                reasons=reasons or ["스핀 코팅 입력이 실행 계약을 통과하지 못했습니다."]
     requested_modality = ("xrd" if any(term in goal_text for term in ("xrd", "diffraction", "회절", "결정상")) else
                           "afm" if any(term in goal_text for term in ("afm", "roughness", "거칠기")) else
                           "microscopy" if any(term in goal_text for term in ("sem", "tem", "microscopy", "현미경", "입자")) else None)
@@ -56,7 +124,9 @@ def plan_workflow(*, goal: str, record: dict, analysis_runs: list[dict],
     if action != "GENERATE_EXPLANATION" and is_phreeqc_goal and not selected_id:
         selected_id = "phreeqc.aqueous_equilibrium.v1"
         selected = next((item for item in recommendations if item["tool_id"] == selected_id), None)
-    if action == "RUN_DATA_VALIDATION" and selected_id == "experiment.data_quality.v1":
+    if coating_workflow_planned:
+        pass
+    elif action == "RUN_DATA_VALIDATION" and selected_id == "experiment.data_quality.v1":
         nodes = [{"key": "validate_record", "tool_id": "experiment.data_quality.v1", "depends_on": [], "inputs": {}}]
         executable = True
     elif selected_id and selected_id.startswith(("xrd.", "afm.", "microscopy.")):

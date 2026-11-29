@@ -1,0 +1,57 @@
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from app import worker
+from app.db.database import Base, get_db
+from app.db.models import SimulationRun, WorkflowNode
+from app.main import app
+
+
+def test_real_process_input_plan_enqueues_and_executes_spin_to_drying_dag(tmp_path,monkeypatch):
+    engine=create_engine(f"sqlite:///{tmp_path/'process-simulations.db'}",connect_args={"check_same_thread":False,"timeout":20})
+    sessions=sessionmaker(bind=engine,autoflush=False,autocommit=False)
+    Base.metadata.create_all(engine)
+    monkeypatch.setattr(worker,"SessionLocal",sessions)
+    def get_test_db():
+        db=sessions()
+        try: yield db
+        finally: db.close()
+    app.dependency_overrides[get_db]=get_test_db
+    try:
+        with TestClient(app) as client:
+            topic=client.post('/api/topics',json={"name":"Process simulation chain","description":""}).json()
+            experiment=client.post('/api/experiments',json={"topic_id":topic['id'],"name":"Coating run","target":"film","status":"success",
+                "steps":[{"name":"Spin coat","variables":[{"name":"Coating cycles","value":"2","unit":"cycles"}]},{"name":"Drying"}]}).json()
+            steps={step['name']:step['id'] for step in experiment['steps']}
+            payload={"topic_id":topic['id'],"experiment_id":experiment['id'],"goal":"spin coating then film drying","enqueue":True,
+                "simulation_inputs":{"process_step_ids":{"spin":steps['Spin coat'],"drying":steps['Drying']},
+                    "spin":{"substrate_length_mm":25,"substrate_width_mm":25,"dispensed_volume_ml":0.05,
+                        "density_kg_m3":850,"dynamic_viscosity_pa_s":0.002,"coating_cycles":2,
+                        "spin_program":[{"rpm":500,"duration_s":5},{"rpm":3000,"duration_s":30}]},
+                    "drying":{"solids_volume_fraction":0.04,"solid_molar_volume_m3_mol":0.0001,
+                        "solvents":[{"solvent_id":"ethanol","volume_fraction":1}],"temperature_c":25,
+                        "mass_transfer_m_s":0.001,"duration_s":120}}}
+            queued=client.post('/api/workflows/plan',json=payload)
+            assert queued.status_code==202,queued.text
+            workflow=queued.json()['workflow']
+            assert [node['tool_id'] for node in workflow['nodes']]==[
+                "experiment.data_quality.v1","coating.spin.ebp.v1","coating.drying.solvent.v1"]
+            assert all(worker.run_once("process-simulation-api-test") for _ in range(3))
+            complete=client.get(f"/api/workflows/{workflow['id']}?topic_id={topic['id']}")
+            assert complete.status_code==200
+            assert complete.json()['status']=="COMPLETED",complete.json()
+            assert all(node['status']=="COMPLETED" for node in complete.json()['nodes'])
+            spin_node=next(node for node in complete.json()['nodes'] if node['key']=="spin_coating")
+            dry_node=next(node for node in complete.json()['nodes'] if node['key']=="film_drying")
+            db=sessions()
+            try:
+                runs=db.query(SimulationRun).filter_by(experiment_id=experiment['id']).order_by(SimulationRun.id).all()
+                assert len(runs)==2
+                assert runs[1].input_json['wet_thickness_um']==spin_node['output']['result']['results']['end_of_spin_wet_thickness_um']
+                assert dry_node['output']['handoff_provenance'][0]['source_id'].startswith(f"simulation-run:{runs[0].id}:")
+                assert db.query(WorkflowNode).filter_by(workflow_id=workflow['id'],status="COMPLETED").count()==3
+            finally: db.close()
+    finally:
+        app.dependency_overrides.clear()
+        engine.dispose()

@@ -84,19 +84,26 @@ test('simulation readiness localizes missing coating inputs in English', async (
   await expect(page.getByLabel('Annealing temperature °C')).toHaveValue('');
   await expect(page.getByLabel('Heating rate (0 = immediate)')).toHaveValue('');
   await expect(page.getByLabel('Hold time min')).toHaveValue('');
-  let spinRequests = 0;
-  await page.route('**/api/simulations/coating/spin', async route => { spinRequests += 1; await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }); });
+  let enqueuedRequests = 0;
+  await page.route('**/api/workflows/plan', async route => {
+    const body = route.request().postDataJSON();
+    if (body.enqueue) enqueuedRequests += 1;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      action: 'REQUEST_DATA', executable: false, missing_inputs: ['required spin inputs'], nodes: [],
+      topic_id: body.topic_id, experiment_id: body.experiment_id, goal: body.goal,
+      reasons: [], approval_required: false, approval_confirmed: false, estimated_resources: {},
+    }) });
+  });
+  await page.route('**/api/simulations/coating/spin', async route => { throw new Error('Saved runs must use the durable workflow DAG.'); });
   await page.getByRole('button', { name: 'Run available linked simulations' }).click();
-  await expect(page.getByText(/코팅 횟수|coating_cycles/)).toBeVisible();
-  await expect(page.getByRole('listitem').filter({ hasText: '용매 건조' })).toContainText('waiting');
-  await expect.poll(() => spinRequests).toBe(0);
+  await expect(page.getByRole('listitem').filter({ hasText: '스핀 코팅' })).toContainText('needs_input');
+  await expect.poll(() => enqueuedRequests).toBe(0);
 });
 
-test('saved coating process passes the computed wet-film thickness into the drying simulator', async ({ page }) => {
+test('saved coating process submits recorded inputs to the durable simulation planner', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('lab-process-language', 'en'));
-  let spinInput: any;
-  let dryingInput: any;
-  let savedInput: any;
+  let planningInput: any;
+  let queuedInput: any;
   await page.route('**/api/simulations/coating/prefill', route => route.fulfill({
     status: 200,
     contentType: 'application/json',
@@ -115,18 +122,29 @@ test('saved coating process passes the computed wet-film thickness into the dryi
       dependency_plan: [], rejected_mappings: [], property_estimate: null, chemistry_estimate: null,
     }),
   }));
-  await page.route('**/api/simulations/coating/spin', async route => {
-    spinInput = route.request().postDataJSON();
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ results: { end_of_spin_wet_thickness_um: 2.5 } }) });
+  const workflow = { id: 902, topic_id: 1, experiment_id: 1, goal: 'spin coating process simulation and film drying', status: 'QUEUED', cancel_requested: false, nodes: [
+    { id: 1, key: 'validate_record', tool_id: 'experiment.data_quality.v1', depends_on: [], status: 'COMPLETED', attempt: 1, error_code: '', error: '', output: {}, result_id: null },
+    { id: 2, key: 'spin_coating', tool_id: 'coating.spin.ebp.v1', depends_on: ['validate_record'], status: 'COMPLETED', attempt: 1, error_code: '', error: '', output: { result: { results: { end_of_spin_wet_thickness_um: 2.5 } } }, result_id: 901 },
+    { id: 3, key: 'film_drying', tool_id: 'coating.drying.solvent.v1', depends_on: ['spin_coating'], status: 'COMPLETED', attempt: 1, error_code: '', error: '', output: { result: { results: { nominal_nonvolatile_thickness_um: 0.1 } } }, result_id: 902 },
+  ] };
+  await page.route('**/api/workflows/plan', async route => {
+    const body = route.request().postDataJSON();
+    if (!body.enqueue) {
+      planningInput = body;
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+        action: 'RUN_SIMULATION', executable: true, missing_inputs: [], nodes: [], topic_id: body.topic_id,
+        experiment_id: body.experiment_id, goal: body.goal, reasons: [], approval_required: false,
+        approval_confirmed: false, estimated_resources: {},
+      }) });
+      return;
+    }
+    queuedInput = body;
+    await route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ plan: {}, workflow }) });
   });
-  await page.route('**/api/simulations/coating/drying', async route => {
-    dryingInput = route.request().postDataJSON();
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ results: { nominal_nonvolatile_thickness_um: 0.1 } }) });
-  });
-  await page.route('**/api/simulations/coating/runs', async route => {
-    savedInput = route.request().postDataJSON();
-    await route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ id: 901 }) });
-  });
+  await page.route('**/api/workflows/902**', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...workflow, status: 'COMPLETED' }) }));
+  await page.route('**/api/simulations/coating/spin', async route => { throw new Error('Saved runs must use the durable workflow DAG.'); });
+  await page.route('**/api/simulations/coating/drying', async route => { throw new Error('Saved runs must use the durable workflow DAG.'); });
+  await page.route('**/api/simulations/coating/runs', async route => { throw new Error('Workflow outputs are persisted by the worker.'); });
 
   await page.goto('/');
   await page.getByRole('button', { name: /Playwright process canvas fixture/ }).click();
@@ -134,12 +152,13 @@ test('saved coating process passes the computed wet-film thickness into the dryi
   await page.getByLabel('Select your synthesized material record as the coating source').selectOption({ label: 'E2E-COATING-001 · Synthetic coating source · 2026-01-04' });
   await expect(page.getByLabel('Coating cycles')).toHaveValue('2');
   await page.getByRole('button', { name: 'Run available linked simulations' }).click();
-  await expect.poll(() => dryingInput?.wet_thickness_um).toBe(2.5);
-  expect(spinInput.coating_cycles).toBe(2);
-  expect(dryingInput.solvents).toEqual([{ solvent_id: 'ethanol', volume_fraction: 1 }]);
-  expect(dryingInput.duration_s).toBe(300);
-  await expect.poll(() => savedInput?.inputs?.drying?.duration_s).toBe(300);
-  expect(savedInput.inputs.spin.coating_cycles).toBe(2);
+  await expect.poll(() => planningInput).not.toBeUndefined();
+  await expect.poll(() => queuedInput).not.toBeUndefined();
+  await expect(page.locator('.simulation-source-summary ol li').filter({ hasText: '스핀 코팅' })).toContainText('waiting');
+  await expect.poll(() => planningInput?.simulation_inputs?.drying?.duration_s).toBe(300);
+  expect(planningInput.simulation_inputs.spin.coating_cycles).toBe(2);
+  expect(planningInput.simulation_inputs.drying.solvents).toEqual([{ solvent_id: 'ethanol', volume_fraction: 1 }]);
+  expect(queuedInput.simulation_inputs.drying.wet_thickness_um).toBeUndefined();
 });
 
 test('simulation status does not label installed engines as missing while the local probe is pending', async ({ page }) => {

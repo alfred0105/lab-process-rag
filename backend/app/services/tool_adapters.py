@@ -8,6 +8,8 @@ from app.schemas.core import AqueousEquilibriumRequest, AqueousSweepRequest
 from app.services.material_analysis.service import AnalysisInputError, analyze as analyze_material
 from app.services.simulation.phreeqc import (calculate_aqueous_equilibrium,
     run_usgs_example_2_gypsum_reference, sweep_aqueous_equilibrium)
+from app.services.simulation.film_postprocess import simulate_film_drying, simulate_thermal_cycle
+from app.services.simulation.spin_coating import estimate_spin_coated_film
 from app.services.tool_registry import ResultValidator, ToolRegistry
 
 
@@ -97,6 +99,56 @@ class PHREEQCAdapter:
     def validate_outputs(self, output: Any) -> dict:
         tool=ToolRegistry().get(self.tool_id)
         return ResultValidator.validate(tool,output) if tool else {"valid":False,"reason":"tool_not_registered"}
+
+    def persist(self, output: dict, callback: Callable[[dict], Any]):
+        return callback(output)
+
+
+class ProcessSimulationAdapter:
+    """Explicit-input adapters for the linked coating process models."""
+    REQUIRED = {
+        "coating.spin.ebp.v1": {"substrate_length_mm", "substrate_width_mm", "dispensed_volume_ml", "density_kg_m3", "dynamic_viscosity_pa_s", "coating_cycles", "spin_program"},
+        "coating.drying.solvent.v1": {"wet_thickness_um", "solids_volume_fraction", "solid_molar_volume_m3_mol", "solvents", "temperature_c", "mass_transfer_m_s", "duration_s"},
+        "coating.thermal.profile.v1": {"ambient_temperature_c", "anneal_temperature_c", "ramp_rate_c_min", "hold_time_min"},
+    }
+
+    def __init__(self, tool_id: str):
+        if tool_id not in self.REQUIRED:
+            raise ValueError("process_simulation_tool_not_supported")
+        self.tool_id = tool_id
+
+    def validate_inputs(self, inputs: dict) -> dict:
+        if not isinstance(inputs, dict):
+            raise ValueError("simulation_inputs_must_be_object")
+        missing = self.REQUIRED[self.tool_id] - inputs.keys()
+        if missing:
+            raise ValueError("missing_simulation_inputs:" + ",".join(sorted(missing)))
+        if self.tool_id == "coating.spin.ebp.v1":
+            if isinstance(inputs["coating_cycles"], bool) or not isinstance(inputs["coating_cycles"], int):
+                raise ValueError("coating_cycles_must_be_integer")
+            if not isinstance(inputs["spin_program"], list) or not inputs["spin_program"]:
+                raise ValueError("spin_program_required")
+        numeric = [value for key, value in inputs.items() if key not in {"spin_program", "solvents", "substrate_material", "coating_material"}]
+        if self.tool_id == "coating.drying.solvent.v1" and isinstance(inputs.get("wet_thickness_um"),dict) and "$ref" in inputs["wet_thickness_um"]:
+            numeric.remove(inputs["wet_thickness_um"])
+        if any(isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)) for value in numeric):
+            raise ValueError("simulation_numeric_inputs_must_be_finite")
+        return dict(inputs)
+
+    def prepare(self, validated: dict) -> dict:
+        return validated
+
+    def execute(self, prepared: dict) -> dict:
+        functions = {
+            "coating.spin.ebp.v1": estimate_spin_coated_film,
+            "coating.drying.solvent.v1": simulate_film_drying,
+            "coating.thermal.profile.v1": simulate_thermal_cycle,
+        }
+        return functions[self.tool_id](**prepared)
+
+    def validate_outputs(self, output: dict) -> dict:
+        tool = ToolRegistry().get(self.tool_id)
+        return ResultValidator.validate(tool, output) if tool else {"valid": False, "reason": "tool_not_registered"}
 
     def persist(self, output: dict, callback: Callable[[dict], Any]):
         return callback(output)
