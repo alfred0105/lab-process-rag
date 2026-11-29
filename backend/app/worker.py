@@ -460,7 +460,14 @@ def _execute_node(node_id:int,worker_id:str,generation:int,lease:Lease):
                     output={"result":output,"validation":validation}; result_type="simulation"
         elif node.tool_id.startswith("coating."):
             adapter=ProcessSimulationAdapter(node.tool_id)
-            inputs=adapter.validate_inputs(resolved_inputs.get("inputs",{}))
+            raw_inputs=dict(resolved_inputs.get("inputs",{}))
+            if node.tool_id=="coating.solvent.matrix.v1":
+                experiment=db.get(Experiment,workflow.experiment_id)
+                if not experiment: raise ValueError("solvent_estimate_experiment_missing")
+                # 추정 계산은 workflow 요청의 임의 재료 대신 실험 DB에 저장된 재료만 사용한다.
+                raw_inputs["materials"]=[{"name":item.name,"amount":item.amount,"unit":item.unit,"role":item.role}
+                    for item in experiment.materials]
+            inputs=adapter.validate_inputs(raw_inputs)
             prepared=adapter.prepare(inputs)
             lease.check()
             output=_run_with_limits(node.timeout_seconds,lease,lambda:adapter.execute(prepared))
@@ -529,11 +536,14 @@ def _execute_node(node_id:int,worker_id:str,generation:int,lease:Lease):
                     "tool_version":definition.version,"algorithm_version":definition.version,"topic_id":workflow.topic_id,
                     "experiment_id":workflow.experiment_id,"process_step_id":process_step_id,"workflow_id":workflow.id,
                     "validation":ResultValidator.validate(definition,output),"review_status":"COMPUTED",
-                    "parent_data_ids":[f"experiment:{workflow.experiment_id}"]+([f"process-step:{process_step_id}"] if process_step_id else [])+
-                        [item["source_id"] for item in handoff]}},
+                    "parent_data_ids":[f"experiment:{workflow.experiment_id}"]+
+                        ([f"experiment-material:{item.id}" for item in experiment.materials] if current.tool_id=="coating.solvent.matrix.v1" else [])+
+                        ([f"process-step:{process_step_id}"] if process_step_id else [])+[item["source_id"] for item in handoff]}},
                 started_at=node.started_at or finished,finished_at=finished,log_text="Completed by durable process-simulation DAG Worker.")
             db.add(simulation);db.flush()
             result_paths={
+                "coating.solvent.matrix.v1":{"properties.density_kg_m3":("kg/m3","screening solvent matrix density"),
+                    "properties.dynamic_viscosity_pa_s":("Pa·s","screening solvent matrix dynamic viscosity")},
                 "coating.spin.ebp.v1":{"results.end_of_spin_wet_thickness_um":("um","end-of-spin wet-film thickness")},
                 "coating.drying.solvent.v1":{"results.nominal_nonvolatile_thickness_um":("um","nominal nonvolatile film thickness"),
                     "results.estimated_drying_time_s":("s","estimated drying threshold time")},
@@ -548,7 +558,9 @@ def _execute_node(node_id:int,worker_id:str,generation:int,lease:Lease):
                     typed_outputs[path]={"value":value,"unit":unit,"meaning":meaning,"source_type":"SIMULATION",
                         "source_id":f"simulation-run:{simulation.id}:{path}","validation_status":"NUMERICALLY_VALID",
                         "review_status":"COMPUTED","tool_id":current.tool_id,"tool_version":definition.version,
-                        "database_sha256":None,"uncertainty":None,"parent_data_ids":simulation.result_json["provenance"]["parent_data_ids"]}
+                        "database_sha256":None,"uncertainty":None,"parent_data_ids":simulation.result_json["provenance"]["parent_data_ids"],
+                        "model_status":output.get("model",{}).get("status") if current.tool_id=="coating.solvent.matrix.v1" else None,
+                        "limitations":output.get("model",{}).get("limitations",[]) if current.tool_id=="coating.solvent.matrix.v1" else []}
             current.result_type="simulation_run";current.result_id=simulation.id
             current.output_json={"simulation_run_id":simulation.id,"result":output,
                 "validation":simulation.result_json["provenance"]["validation"],"source_type":"SIMULATION",

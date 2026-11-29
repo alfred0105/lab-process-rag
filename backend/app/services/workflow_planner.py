@@ -5,11 +5,12 @@ The returned nodes use the existing allowlisted Worker tool IDs.
 """
 from __future__ import annotations
 
+import math
 from app.services.tool_registry import RuleBasedDecisionPolicy, ScientificStateBuilder
 
 
-def _plan_coating_process(inputs: dict) -> tuple[list[dict], list[str], list[str]]:
-    """조성·물성을 추정하지 않고 실제 입력된 코팅 단계만 DAG로 구성한다."""
+def _plan_coating_process(inputs: dict, materials: list[dict] | None = None) -> tuple[list[dict], list[str], list[str]]:
+    """기록 재료의 명시적 screening 추정과 입력된 코팅 단계만 DAG로 구성한다."""
     from app.services.tool_adapters import ProcessSimulationAdapter
 
     process_steps=inputs.get("process_step_ids") or {}
@@ -19,11 +20,30 @@ def _plan_coating_process(inputs: dict) -> tuple[list[dict], list[str], list[str
         ProcessSimulationAdapter("coating.spin.ebp.v1").validate_inputs(spin)
     except (TypeError,ValueError) as exc:
         return [],[str(exc)],[]
-    nodes=[{"key":"validate_record","tool_id":"experiment.data_quality.v1","depends_on":[],"inputs":{}},
-        {"key":"spin_coating","tool_id":"coating.spin.ebp.v1","depends_on":["validate_record"],
-         "inputs":{"inputs":spin,"process_step_id":process_steps.get("spin")}}]
+    nodes=[{"key":"validate_record","tool_id":"experiment.data_quality.v1","depends_on":[],"inputs":{}}]
     missing=[]
-
+    spin_inputs=dict(spin)
+    spin_dependencies=["validate_record"]
+    if inputs.get("use_recorded_solvent_estimate") is True:
+        # 클라이언트가 보낸 수치나 추정 결과는 신뢰하지 않고, 저장된 재료에서 서버가 다시 계산한다.
+        from app.services.simulation.solution_properties import estimate_solvent_matrix_properties
+        estimate=estimate_solvent_matrix_properties(materials or [],25.0)
+        matches=bool(estimate) and all(
+            isinstance(spin.get(key),(int,float)) and not isinstance(spin.get(key),bool)
+            and math.isclose(float(spin[key]),float(estimate[key]),rel_tol=1e-8,abs_tol=1e-12)
+            for key in ("density_kg_m3","dynamic_viscosity_pa_s"))
+        if matches:
+            nodes.append({"key":"solvent_properties","tool_id":"coating.solvent.matrix.v1",
+                "depends_on":["validate_record"],"inputs":{"inputs":{"temperature_c":25.0}}})
+            for key,unit,meaning in (("density_kg_m3","kg/m3","screening solvent matrix density"),
+                                      ("dynamic_viscosity_pa_s","Pa·s","screening solvent matrix dynamic viscosity")):
+                path="properties."+key
+                spin_inputs[key]={"$ref":{"node":"solvent_properties","path":path,"unit":unit,"meaning":meaning}}
+            spin_dependencies=["validate_record","solvent_properties"]
+        else:
+            missing.append("저장된 재료로 재계산한 용액 물성이 화면의 자동 추정값과 일치하지 않아 연결을 보류했습니다.")
+    nodes.append({"key":"spin_coating","tool_id":"coating.spin.ebp.v1","depends_on":spin_dependencies,
+        "inputs":{"inputs":spin_inputs,"process_step_id":process_steps.get("spin")}})
     drying=inputs.get("drying")
     if drying is not None:
         required=ProcessSimulationAdapter.REQUIRED["coating.drying.solvent.v1"]-{"wet_thickness_um"}
@@ -55,7 +75,7 @@ def _plan_coating_process(inputs: dict) -> tuple[list[dict], list[str], list[str
                 previous_stage="film_drying" if any(node["key"]=="film_drying" for node in nodes) else "spin_coating"
                 nodes.append({"key":"thermal_profile","tool_id":"coating.thermal.profile.v1","depends_on":[previous_stage],
                     "inputs":{"inputs":thermal,"process_step_id":process_steps.get("thermal")}})
-    reasons=["기록된 공정 입력만 사용합니다. 스핀 코팅의 습윤막 출력은 출처와 단위를 보존해 건조 모델로 전달합니다."]
+    reasons=["저장된 실험 재료를 이용한 용액 물성 추정은 추정 출처와 한계를 보존해 코팅 모델로 전달하고, 습윤막 출력은 건조 모델로 전달합니다."]
     if missing: reasons.append("값이 없는 후속 단계는 보류하고 실행 가능한 공정 단계만 계획했습니다.")
     return nodes,missing,reasons
 
@@ -104,7 +124,7 @@ def plan_workflow(*, goal: str, record: dict, analysis_runs: list[dict],
             missing=["공정 기록에서 연결한 스핀 코팅 입력과 실행할 후속 단계의 조건"]
             reasons=["기록되지 않은 기판 크기·용액 물성·용매 조성·승온 조건은 추정하지 않습니다."]
         else:
-            nodes,missing,reasons=_plan_coating_process(simulation_inputs)
+            nodes,missing,reasons=_plan_coating_process(simulation_inputs,record.get("materials",[]))
             if nodes:
                 selected_id="coating.spin.ebp.v1"
                 action="RUN_SIMULATION"

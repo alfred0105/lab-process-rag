@@ -645,8 +645,12 @@ export default function MagneticHydrothermalLab({
         hold_time_min:thermal.hold_time_min.trim()?Number(thermal.hold_time_min):undefined,
         ...(thermal.cooling_rate_c_min.trim()?{cooling_rate_c_min:Number(thermal.cooling_rate_c_min)}:{}),
       }:undefined;
+      const estimatedProperties=prefillResult?.property_estimate;
+      const keepRecordedEstimate=Boolean(estimatedProperties
+        && Math.abs(Number(coat.density_kg_m3)-estimatedProperties.density_kg_m3)<1e-8
+        && Math.abs(Number(coat.dynamic_viscosity_pa_s)-estimatedProperties.dynamic_viscosity_pa_s)<1e-12);
       const planning={topic_id:sourceRun.topic_id,experiment_id:sourceRun.id,goal:"spin coating process simulation and film drying",
-        simulation_inputs:{spin:spinInputs,...(dryingDraft?{drying:dryingDraft}:{}),...(thermalDraft?{thermal:thermalDraft}:{}),process_step_ids:processStepIds}};
+        simulation_inputs:{spin:spinInputs,...(keepRecordedEstimate?{use_recorded_solvent_estimate:true}:{}),...(dryingDraft?{drying:dryingDraft}:{}),...(thermalDraft?{thermal:thermalDraft}:{}),process_step_ids:processStepIds}};
       try {
         const preview=await planWorkflow(planning);
         if ("workflow" in preview) throw new Error("계획 미리보기 응답 형식이 올바르지 않습니다.");
@@ -658,7 +662,7 @@ export default function MagneticHydrothermalLab({
         if (!("workflow" in queued) || !queued.workflow) throw new Error("DAG 작업을 대기열에 넣지 못했습니다.");
         let workflow=queued.workflow;
         stages.push(...workflow.nodes.filter(node=>node.tool_id.startsWith("coating.")).map(node=>({
-          name:node.tool_id==="coating.spin.ebp.v1"?"스핀 코팅":node.tool_id==="coating.drying.solvent.v1"?"용매 건조":"열처리 일정",
+          name:node.tool_id==="coating.solvent.matrix.v1"?"기록 재료로 용액 물성 추정":node.tool_id==="coating.spin.ebp.v1"?"스핀 코팅":node.tool_id==="coating.drying.solvent.v1"?"용매 건조":"열처리 일정",
           status:"waiting",
         })));
         setCoatingWorkflow([...stages]);
@@ -683,8 +687,13 @@ export default function MagneticHydrothermalLab({
             setThermalResult(result);
             stages.push({name:"열처리 일정",status:node.status==="COMPLETED"?"completed":"blocked",
               result:node.status==="COMPLETED"?`${result.results.total_cycle_min.toPrecision(4)}분 온도 프로파일`:node.error});
+          } else if (node.tool_id==="coating.solvent.matrix.v1"&&result) {
+            const density=result.properties?.density_kg_m3;
+            const viscosity=result.properties?.dynamic_viscosity_pa_s;
+            stages.push({name:"기록 재료로 용액 물성 추정",status:node.status==="COMPLETED"?"completed":"blocked",
+              result:node.status==="COMPLETED"?`${density.toPrecision(4)} kg/m³ · ${(viscosity*1000).toPrecision(4)} mPa·s · 추정값`:node.error});
           } else if (node.tool_id.startsWith("coating.")) {
-            const name=node.tool_id==="coating.spin.ebp.v1"?"스핀 코팅":node.tool_id==="coating.drying.solvent.v1"?"용매 건조":"열처리 일정";
+            const name=node.tool_id==="coating.solvent.matrix.v1"?"기록 재료로 용액 물성 추정":node.tool_id==="coating.spin.ebp.v1"?"스핀 코팅":node.tool_id==="coating.drying.solvent.v1"?"용매 건조":"열처리 일정";
             stages.push({name,status:["QUEUED","RUNNING","WAITING_FOR_CACHE"].includes(node.status)?"waiting":"blocked",reason:node.error||undefined});
           }
         }

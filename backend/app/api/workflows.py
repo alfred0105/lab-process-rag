@@ -14,7 +14,7 @@ from app.services.workflow_planner import plan_workflow
 router=APIRouter()
 WORKFLOW_TOOLS={"experiment.data_quality.v1","xrd.local_peaks.v1","afm.plane_level_roughness.v1",
     "microscopy.otsu_components.v1","phreeqc.aqueous_equilibrium.v1","phreeqc.aqueous_sweep.v1",
-    "coating.spin.ebp.v1","coating.drying.solvent.v1","coating.thermal.profile.v1"}
+    "coating.solvent.matrix.v1","coating.spin.ebp.v1","coating.drying.solvent.v1","coating.thermal.profile.v1"}
 
 def _isolated_synthetic_test_mode() -> bool:
     """Permit synthetic workflow fixtures only with an explicit flag and temp DB."""

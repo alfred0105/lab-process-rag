@@ -126,3 +126,31 @@ def test_coating_plan_links_spin_wet_film_output_to_drying_and_withholds_missing
     assert partial["nodes"][-1]["tool_id"]=="coating.spin.ebp.v1"
     assert not any(node["tool_id"]=="coating.drying.solvent.v1" for node in partial["nodes"])
     assert any("solvents" in item for item in partial["missing_inputs"])
+
+
+def test_recorded_solvent_estimate_becomes_a_typed_upstream_simulation():
+    from app.services.simulation.solution_properties import estimate_solvent_matrix_properties
+
+    materials=[{"name":"Ethanol","amount":"20","unit":"mL","role":"solvent"},
+        {"name":"MEA","amount":"36","unit":"μL","role":"stabilizer"},
+        {"name":"Zinc acetate dihydrate","amount":"0.2223","unit":"g","role":"precursor"}]
+    estimate=estimate_solvent_matrix_properties(materials)
+    assert estimate and estimate["status"]=="SCREENING_ESTIMATE_SOLUTE_EXCLUDED"
+    spin={"substrate_length_mm":25,"substrate_width_mm":25,"dispensed_volume_ml":0.05,
+        "density_kg_m3":estimate["density_kg_m3"],"dynamic_viscosity_pa_s":estimate["dynamic_viscosity_pa_s"],
+        "coating_cycles":5,"spin_program":[{"rpm":500,"duration_s":5},{"rpm":3000,"duration_s":30}]}
+    plan=plan_workflow(goal="spin coating",record={**_record(),"materials":materials},analysis_runs=[],
+        simulation_inputs={"spin":spin,"use_recorded_solvent_estimate":True})
+    assert plan["action"]=="RUN_SIMULATION" and plan["executable"]
+    assert [node["tool_id"] for node in plan["nodes"]]==[
+        "experiment.data_quality.v1","coating.solvent.matrix.v1","coating.spin.ebp.v1"]
+    spin_node=plan["nodes"][2]
+    assert spin_node["depends_on"]==["validate_record","solvent_properties"]
+    assert spin_node["inputs"]["inputs"]["density_kg_m3"]["$ref"]["node"]=="solvent_properties"
+    assert spin_node["inputs"]["inputs"]["dynamic_viscosity_pa_s"]["$ref"]["unit"]=="Pa·s"
+
+    # 사용자가 물성값을 수정한 경우엔 추정 노드가 그 입력을 덮어쓰지 않는다.
+    changed=plan_workflow(goal="spin coating",record={**_record(),"materials":materials},analysis_runs=[],
+        simulation_inputs={"spin":{**spin,"density_kg_m3":spin["density_kg_m3"]+1},"use_recorded_solvent_estimate":True})
+    assert not any(node["tool_id"]=="coating.solvent.matrix.v1" for node in changed["nodes"])
+    assert any("일치하지 않아 연결을 보류" in item for item in changed["missing_inputs"])

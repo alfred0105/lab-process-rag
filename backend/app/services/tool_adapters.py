@@ -10,6 +10,7 @@ from app.services.simulation.phreeqc import (calculate_aqueous_equilibrium,
     run_usgs_example_2_gypsum_reference, sweep_aqueous_equilibrium)
 from app.services.simulation.film_postprocess import simulate_film_drying, simulate_thermal_cycle
 from app.services.simulation.spin_coating import estimate_spin_coated_film
+from app.services.simulation.solution_properties import estimate_solvent_matrix_properties
 from app.services.tool_registry import ResultValidator, ToolRegistry
 
 
@@ -107,6 +108,7 @@ class PHREEQCAdapter:
 class ProcessSimulationAdapter:
     """Explicit-input adapters for the linked coating process models."""
     REQUIRED = {
+        "coating.solvent.matrix.v1": {"temperature_c"},
         "coating.spin.ebp.v1": {"substrate_length_mm", "substrate_width_mm", "dispensed_volume_ml", "density_kg_m3", "dynamic_viscosity_pa_s", "coating_cycles", "spin_program"},
         "coating.drying.solvent.v1": {"wet_thickness_um", "solids_volume_fraction", "solid_molar_volume_m3_mol", "solvents", "temperature_c", "mass_transfer_m_s", "duration_s"},
         "coating.thermal.profile.v1": {"ambient_temperature_c", "anneal_temperature_c", "ramp_rate_c_min", "hold_time_min"},
@@ -128,7 +130,10 @@ class ProcessSimulationAdapter:
                 raise ValueError("coating_cycles_must_be_integer")
             if not isinstance(inputs["spin_program"], list) or not inputs["spin_program"]:
                 raise ValueError("spin_program_required")
-        numeric = [value for key, value in inputs.items() if key not in {"spin_program", "solvents", "substrate_material", "coating_material"}]
+        numeric = [value for key, value in inputs.items() if key not in {"spin_program", "solvents", "substrate_material", "coating_material", "materials"}]
+        if self.tool_id == "coating.spin.ebp.v1":
+            numeric = [value for key, value in inputs.items() if key not in {"spin_program", "solvents", "substrate_material", "coating_material", "materials"}
+                and not (key in {"density_kg_m3", "dynamic_viscosity_pa_s"} and isinstance(value, dict) and "$ref" in value)]
         if self.tool_id == "coating.drying.solvent.v1" and isinstance(inputs.get("wet_thickness_um"),dict) and "$ref" in inputs["wet_thickness_um"]:
             numeric.remove(inputs["wet_thickness_um"])
         if any(isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)) for value in numeric):
@@ -139,6 +144,12 @@ class ProcessSimulationAdapter:
         return validated
 
     def execute(self, prepared: dict) -> dict:
+        if self.tool_id == "coating.solvent.matrix.v1":
+            estimate = estimate_solvent_matrix_properties(prepared["materials"], prepared["temperature_c"])
+            if estimate is None:
+                raise ValueError("recorded_materials_do_not_support_solvent_matrix_estimate")
+            return {"properties": {key: estimate[key] for key in ("density_kg_m3", "dynamic_viscosity_pa_s")},
+                "model": estimate, "source_type": "MODEL_ESTIMATE"}
         functions = {
             "coating.spin.ebp.v1": estimate_spin_coated_film,
             "coating.drying.solvent.v1": simulate_film_drying,
