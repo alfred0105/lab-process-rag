@@ -76,7 +76,7 @@
 | DATA-12 | 외부 데이터의 출처·라이선스·sha256 자동 무결성 등록 | P1 | IN_PROGRESS | download manifest script 또는 검증 명령, 라이선스 파생/재배포 한계 확인 |
 | DATA-13 | Gemma explanation factuality / claim-evidence alignment | P1 | NOT_STARTED | SciFact 일반 benchmark + 재료과학 전문가 검토셋 및 model/prompt version 고정 |
 | DATA-14 | 사용자 입력 → 도구 실행 → JEV → LLM 설명 → 다음 실험 통합 E2E | P0 | NOT_STARTED | 위 데이터셋별 evaluator와 연결된 고정 test set, 실데이터 API 경로와 provenance snapshot |
-| DATA-15 | 공개 실시간 spin-coating qXRR 자료 취득 및 사용 범위 등록 | P1 | ACQUIRED_LOCAL | Zenodo 10.5281/zenodo.14602443 archive 39,330,806 B, CC BY 4.0, MD5/SHA256/ZIP CRC verified. All 730 measured curves parsed as finite 274×4 numeric arrays with increasing q (0.02149–0.25890 Å⁻¹). Paper's mlreflect-fit arrays are model-derived estimates, not independent gold labels. Build a source-aware parser/evaluator before claiming XRR or EBP validation. |
+| DATA-15 | 공개 실시간 spin-coating qXRR 자료 취득 및 재현 가능한 구조검사 | P1 | VERIFIED (archive structure only) | Zenodo 10.5281/zenodo.14602443 archive 39,330,806 B, CC BY 4.0, pinned SHA256; `backend/scripts/validate_qxrr_archive.py` emits `backend/reports/qxrr_dataset_smoke.json`. 730 source curve arrays parsed as finite 274×4 rows, strictly increasing q (0.02149–0.25890 Å⁻¹). Column meaning is deliberately unspecified. Paper's mlreflect-fit arrays are model-derived estimates, not independent gold labels. Scientific calibration, thickness accuracy, and EBP validation remain unverified. |
 
 ## 지금 당장 가능한 다음 검증 작업
 

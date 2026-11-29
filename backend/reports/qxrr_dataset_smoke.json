@@ -1,0 +1,21 @@
+{
+  "dataset_id": "zenodo-14602443-qxrr",
+  "source": "https://doi.org/10.5281/zenodo.14602443",
+  "license": "CC BY 4.0 (record metadata)",
+  "archive_sha256": "3b760948b8ae9af2d2397ac6ff1e2f46a7bb578ba2e0d140a80462bbd95fe65b",
+  "curve_count": 730,
+  "total_numeric_rows": 200020,
+  "rows_per_curve": 274,
+  "columns_per_row": 4,
+  "column_names": null,
+  "q_column_index": 0,
+  "q_min_inverse_angstrom": 0.021485650627363875,
+  "q_max_inverse_angstrom": 0.2588992579822408,
+  "structural_status": "VALID",
+  "scientific_validation_status": "NOT_ESTABLISHED",
+  "limitations": [
+    "Curve columns are retained as source columns and are not assigned physical meanings by this validator.",
+    "This checks archive structure and numeric integrity only; it does not assess reflectivity calibration or model accuracy.",
+    "The accompanying MLReflect fit arrays are model-derived estimates, not independent thickness ground truth."
+  ]
+}
