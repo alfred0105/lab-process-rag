@@ -156,6 +156,34 @@ def test_recorded_solvent_estimate_becomes_a_typed_upstream_simulation():
     assert any("사용자가 수정한 값" in item for item in changed["missing_inputs"])
 
 
+def test_missing_spin_properties_are_supplied_by_recorded_material_simulation():
+    materials=[{"name":"Ethanol","amount":"20","unit":"mL","role":"solvent"},
+        {"name":"MEA","amount":"36","unit":"μL","role":"stabilizer"},
+        {"name":"Zinc acetate dihydrate","amount":"0.2223","unit":"g","role":"precursor"}]
+    spin={"substrate_length_mm":25,"substrate_width_mm":25,"dispensed_volume_ml":0.05,
+        "coating_cycles":5,"spin_program":[{"rpm":500,"duration_s":5},{"rpm":3000,"duration_s":30}]}
+    plan=plan_workflow(goal="spin coating",record={**_record(),"materials":materials},analysis_runs=[],
+        simulation_inputs={"spin":spin})
+    assert plan["action"]=="RUN_SIMULATION" and plan["executable"]
+    solvent=next(node for node in plan["nodes"] if node["key"]=="solvent_properties")
+    spin_node=next(node for node in plan["nodes"] if node["key"]=="spin_coating")
+    assert spin_node["depends_on"]==["validate_record","solvent_properties"]
+    assert spin_node["inputs"]["inputs"]["density_kg_m3"]["$ref"]["node"]==solvent["key"]
+    assert spin_node["inputs"]["inputs"]["dynamic_viscosity_pa_s"]["$ref"]["node"]==solvent["key"]
+
+    # 수동 지정값은 유지하고 비어 있는 항목만 선행 계산 결과에 연결한다.
+    partial=plan_workflow(goal="spin coating",record={**_record(),"materials":materials},analysis_runs=[],
+        simulation_inputs={"spin":{**spin,"density_kg_m3":900.0}})
+    partial_spin=next(node for node in partial["nodes"] if node["key"]=="spin_coating")
+    assert partial_spin["inputs"]["inputs"]["density_kg_m3"]==900.0
+    assert partial_spin["inputs"]["inputs"]["dynamic_viscosity_pa_s"]["$ref"]["node"]=="solvent_properties"
+
+    unsupported=plan_workflow(goal="spin coating",record={**_record(),"materials":[]},analysis_runs=[],
+        simulation_inputs={"spin":spin})
+    assert not unsupported["executable"]
+    assert any("밀도·점도" in item for item in unsupported["missing_inputs"])
+
+
 def test_recorded_solvent_estimate_can_feed_magnetic_stir_bar_without_guessing_geometry():
     from app.services.simulation.solution_properties import estimate_solvent_matrix_properties
 

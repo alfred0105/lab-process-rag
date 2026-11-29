@@ -16,19 +16,25 @@ def _plan_coating_process(inputs: dict, materials: list[dict] | None = None) -> 
     process_steps=inputs.get("process_step_ids") or {}
     spin=inputs.get("spin")
     stir_bar=inputs.get("stir_bar")
-    try:
-        if not isinstance(spin,dict): raise ValueError("spin 입력 묶음이 필요합니다.")
-        ProcessSimulationAdapter("coating.spin.ebp.v1").validate_inputs(spin)
-    except (TypeError,ValueError) as exc:
-        return [],[str(exc)],[]
+    if not isinstance(spin,dict):
+        return [],["스핀 코팅 입력 묶음이 필요합니다."],[]
     nodes=[{"key":"validate_record","tool_id":"experiment.data_quality.v1","depends_on":[],"inputs":{}}]
     missing=[]
     spin_inputs=dict(spin)
     spin_dependencies=["validate_record"]
     solvent_estimate_linked_for_stirring=False
-    estimate_for_spin=inputs.get("use_recorded_solvent_estimate") is True
-    estimate_for_stirring=(inputs.get("use_recorded_solvent_estimate_for_stirring") is True
-        or estimate_for_spin)
+    spin_required=ProcessSimulationAdapter.REQUIRED["coating.spin.ebp.v1"]
+    spin_base_missing=spin_required-{"density_kg_m3","dynamic_viscosity_pa_s"}-spin_inputs.keys()
+    if spin_base_missing:
+        return [],[f"스핀 코팅 입력: {key}" for key in sorted(spin_base_missing)],[]
+    spin_properties_missing={"density_kg_m3","dynamic_viscosity_pa_s"}-spin_inputs.keys()
+    stir_properties_missing=({"liquid_density_kg_m3","dynamic_viscosity_pa_s"}-stir_bar.keys()
+        if isinstance(stir_bar,dict) else set())
+    estimate_for_spin=(inputs.get("use_recorded_solvent_estimate") is True or bool(spin_properties_missing))
+    estimate_for_stirring=isinstance(stir_bar,dict) and (inputs.get("use_recorded_solvent_estimate_for_stirring") is True
+        or inputs.get("use_recorded_solvent_estimate") is True or bool(stir_properties_missing))
+    spin_auto_properties=False
+    stir_auto_properties=False
     if estimate_for_spin or estimate_for_stirring:
         # 클라이언트가 보낸 수치나 추정 결과는 신뢰하지 않고, 저장된 재료에서 서버가 다시 계산한다.
         from app.services.simulation.solution_properties import estimate_solvent_matrix_properties
@@ -42,23 +48,49 @@ def _plan_coating_process(inputs: dict, materials: list[dict] | None = None) -> 
             and math.isclose(float(stir_bar[key]),float(estimate[source_key]),rel_tol=1e-8,abs_tol=1e-12)
             for key,source_key in (("liquid_density_kg_m3","density_kg_m3"),
                                    ("dynamic_viscosity_pa_s","dynamic_viscosity_pa_s")))
-        if estimate_for_spin and not spin_matches:
-            missing.append("코팅 물성은 사용자가 수정한 값을 유지해 자동 추정 연결을 보류했습니다.")
-        if estimate_for_stirring and not stir_matches:
-            missing.append("교반 용액 물성이 저장 재료의 서버 재계산값과 일치하지 않아 자동 연결을 보류했습니다.")
-        if (estimate_for_spin and spin_matches) or (estimate_for_stirring and stir_matches):
-            nodes.append({"key":"solvent_properties","tool_id":"coating.solvent.matrix.v1",
-                "depends_on":["validate_record"],"inputs":{"inputs":{"temperature_c":25.0}}})
-        if estimate_for_spin and spin_matches:
+        if estimate_for_spin and spin_properties_missing and estimate:
+            spin_auto_properties=True
+            for key,source_key,unit,meaning in (
+                ("density_kg_m3","density_kg_m3","kg/m3","screening solvent matrix density"),
+                ("dynamic_viscosity_pa_s","dynamic_viscosity_pa_s","Pa·s","screening solvent matrix dynamic viscosity")):
+                if key not in spin_inputs:
+                    spin_inputs[key]={"$ref":{"node":"solvent_properties","path":"properties."+source_key,
+                        "unit":unit,"meaning":meaning}}
+        elif estimate_for_spin and spin_matches:
             for key,unit,meaning in (("density_kg_m3","kg/m3","screening solvent matrix density"),
                                       ("dynamic_viscosity_pa_s","Pa·s","screening solvent matrix dynamic viscosity")):
-                path="properties."+key
-                spin_inputs[key]={"$ref":{"node":"solvent_properties","path":path,"unit":unit,"meaning":meaning}}
+                spin_inputs[key]={"$ref":{"node":"solvent_properties","path":"properties."+key,
+                    "unit":unit,"meaning":meaning}}
+        elif estimate_for_spin and not spin_matches and not spin_properties_missing:
+            missing.append("코팅 물성은 사용자가 수정한 값을 유지해 자동 추정 연결을 보류했습니다.")
+        if estimate_for_stirring and stir_properties_missing and estimate:
+            stir_auto_properties=True
+        elif estimate_for_stirring and not stir_matches and not stir_properties_missing:
+            missing.append("교반 용액 물성이 저장 재료의 서버 재계산값과 일치하지 않아 자동 연결을 보류했습니다.")
+        if spin_auto_properties or (estimate_for_spin and spin_matches) or stir_auto_properties or (estimate_for_stirring and stir_matches):
+            nodes.append({"key":"solvent_properties","tool_id":"coating.solvent.matrix.v1",
+                "depends_on":["validate_record"],"inputs":{"inputs":{"temperature_c":25.0}}})
+        if spin_auto_properties or (estimate_for_spin and spin_matches):
             spin_dependencies=["validate_record","solvent_properties"]
-        solvent_estimate_linked_for_stirring=estimate_for_stirring and stir_matches
+        if stir_auto_properties:
+            for key,source_key,unit,meaning in (
+                ("liquid_density_kg_m3","density_kg_m3","kg/m3","screening solvent matrix density"),
+                ("dynamic_viscosity_pa_s","dynamic_viscosity_pa_s","Pa·s","screening solvent matrix dynamic viscosity")):
+                if key not in stir_bar:
+                    stir_bar[key]={"$ref":{"node":"solvent_properties","path":"properties."+source_key,
+                        "unit":unit,"meaning":meaning}}
+        solvent_estimate_linked_for_stirring=stir_auto_properties or (estimate_for_stirring and stir_matches)
         # 계산값을 입력하겠다고 한 소비처에서 재검산 결과가 달라지면 그 노드는 실행하지 않는다.
-        if estimate_for_stirring and not stir_matches:
+        if estimate_for_stirring and not stir_matches and not stir_auto_properties:
             stir_bar=None
+        if (spin_properties_missing and not spin_auto_properties):
+            return [],["코팅 밀도·점도는 저장 재료에서 추정할 수 없습니다. 지원 용매 재료를 기록하거나 물성을 입력하세요."],[]
+        if isinstance(stir_bar,dict) and stir_properties_missing and not stir_auto_properties:
+            missing.append("교반 용액 밀도·점도는 저장 재료에서 추정할 수 없습니다. 지원 용매 재료를 기록하거나 물성을 입력하세요.")
+    try:
+        ProcessSimulationAdapter("coating.spin.ebp.v1").validate_inputs(spin_inputs)
+    except (TypeError,ValueError) as exc:
+        return [],[str(exc)],[]
     nodes.append({"key":"spin_coating","tool_id":"coating.spin.ebp.v1","depends_on":spin_dependencies,
         "inputs":{"inputs":spin_inputs,"process_step_id":process_steps.get("spin")}})
     drying=inputs.get("drying")
@@ -102,16 +134,17 @@ def _plan_coating_process(inputs: dict, materials: list[dict] | None = None) -> 
             stir_inputs=dict(stir_bar)
             stir_dependencies=["validate_record"]
             if solvent_estimate_linked_for_stirring:
+                stir_dependencies.append("solvent_properties")
+            if solvent_estimate_linked_for_stirring and not stir_auto_properties:
                 for key,source_key,unit,meaning in (
                     ("liquid_density_kg_m3","density_kg_m3","kg/m3","screening solvent matrix density"),
                     ("dynamic_viscosity_pa_s","dynamic_viscosity_pa_s","Pa·s","screening solvent matrix dynamic viscosity")):
                     stir_inputs[key]={"$ref":{"node":"solvent_properties","path":"properties."+source_key,
                         "unit":unit,"meaning":meaning}}
-                stir_dependencies.append("solvent_properties")
             nodes.append({"key":"magnetic_stir_bar","tool_id":"mixing.magnetic_stir_bar.v1",
                 "depends_on":stir_dependencies,
                 "inputs":{"inputs":stir_inputs,"process_step_id":process_steps.get("stirring")}})
-    reasons=["저장 재료의 용액 물성 추정값은 출처와 한계를 보존해 요청한 코팅 및 마그네틱바 지표 계산에 전달합니다. 스핀 종료 습윤막은 건조 모델로 전달합니다."]
+    reasons=["코팅·교반에 밀도 또는 점도가 빠졌다면 저장 재료에서 지원 용매 혼합 물성을 계산해 typed DAG 선행 노드로 전달합니다. 스핀 종료 습윤막도 건조 모델로 전달합니다."]
     if missing: reasons.append("값이 없는 후속 단계는 보류하고 실행 가능한 공정 단계만 계획했습니다.")
     return nodes,missing,reasons
 
