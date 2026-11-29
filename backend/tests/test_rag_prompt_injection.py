@@ -98,3 +98,44 @@ def test_assistant_rejects_injected_fabricated_evidence_citation(monkeypatch):
         session.close()
         Base.metadata.drop_all(engine)
         engine.dispose()
+
+
+def test_empty_model_claims_fail_closed_as_unknown(monkeypatch):
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    session = sessionmaker(bind=engine)()
+    topic = ResearchTopic(name="empty-model-output-test")
+    session.add(topic)
+    session.commit()
+
+    class EmptyProvider:
+        def generate(self, *_args, **_kwargs):
+            return {"claims": [], "evidence_gaps": []}
+
+    monkeypatch.setattr(assistant_routes.AISettings, "from_environment", lambda: AISettings(
+        provider="ollama", ollama_model="local-test",
+    ))
+    monkeypatch.setattr(assistant_routes, "configured_provider", lambda _settings: EmptyProvider())
+    monkeypatch.setattr(assistant_routes.retrieval, "search", lambda *_args, **_kwargs: [{
+        "evidence_id": 31,
+        "paper_title": "Test source",
+        "page": 1,
+        "section": "Methods",
+        "text": "A neutral software-test excerpt without a result.",
+        "retrieved_via": "paper excerpt",
+    }])
+
+    try:
+        response = assistant_routes.assistant_ask(
+            AssistantAsk(query="What is known?", topic_id=topic.id,
+                         allow_general_knowledge=False),
+            session,
+        )
+        assert len(response["claims"]) == 1
+        assert response["claims"][0]["status"] == "UNKNOWN"
+        assert response["claims"][0]["evidence_ids"] == []
+        assert response["claims"][0]["experiment_refs"] == []
+    finally:
+        session.close()
+        Base.metadata.drop_all(engine)
+        engine.dispose()
