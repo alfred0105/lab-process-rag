@@ -28,6 +28,12 @@
 - XRD, AFM, SEM, TEM 약어는 영문 단어 경계에서 검사하고, 자연어 동의어와 한글 키워드는 기존 매칭으로 유지했다.
 - 회귀: hydrothermal temperature 목표의 수열 도구 선택, 일반 `measurement system`의 microscopy 오선택 방지, standalone SEM/TEM 인식. Focused registry/planner/workflow suite: **30 passed**.
 
+### JEV 공정 단계 입력 결합 경계
+
+- readiness가 실험 레코드 전체에서 온도와 유지시간을 각각 찾아 준비 완료로 취급하던 흐름을 수정했다. 건조/열처리 시간과 수열 온도가 서로 다른 단계에 있으면 계산 입력 쌍으로 합치지 않는다.
+- 수열 단계 안의 온도는 0–350°C, 유지시간은 0–1000 h 범위의 단위가 있는 값이어야 하며, 둘이 같은 단계에서 검증될 때만 hydrothermal 도구가 READY다.
+- 회귀: 수열 조건 한 단계의 완전 입력은 READY, 온도와 시간이 서로 다른 단계에 있으면 MISSING_INPUT. Focused registry/planner/workflow suite: **31 passed**.
+
 ## 변경 파일
 
 - `backend/app/services/retrieval/provider.py`
@@ -43,7 +49,7 @@
 ## 확인된 검증
 
 - RAG/JEV/Workflow focused suite: **32 passed**, 5 기존 PyMuPDF/SWIG deprecation warnings. 여기에는 한글 띄어쓰기 fallback과 summary→동일 논문 source 검증, JEV acronym 오선택 회귀가 포함된다.
-- 전체 backend: **321 passed**, 5 기존 PyMuPDF/SWIG deprecation warnings (58.00 s).
+- 전체 backend: **322 passed**, 5 기존 PyMuPDF/SWIG deprecation warnings (59.52 s).
 - Frontend production build: 성공, 1,767 modules, Vite chunk-size warning 없음. 프런트엔드 코드는 이번 변경에서 수정하지 않았다.
 - Playwright full E2E: **14 passed** (52.9 s).
 - `.venv/bin/ruff check`는 신규 RAG retrieval provider와 신규 RAG/수열 workflow tests에서 통과. 더 넓게 수정된 legacy module 집합을 함께 검사하면 35 style/structural findings가 남아 있어 repository-wide lint clean은 주장하지 않는다.
@@ -54,7 +60,7 @@
 - `RAG-003`: 새 문단 insert/update/delete, topic 격리, 검색 페이지·evidence ID 유지 범위에서 `VERIFIED`.
 - `RAG-005`: `NOT_STARTED` 유지. 이번에는 BM25와 summary 순위만 결합했다. 한국어·영어 정답셋, 의미검색, reranker 비교는 아직 없다.
 - `RAG-006`: `IN_PROGRESS` 유지. citation identity와 source type 경계는 존재하지만, 자연어 주장-근거 entailment의 정확도 평가는 미완료다.
-- `P3-JEV-01`: rule baseline과 safety gate 분리는 `IN_PROGRESS`; 약어 단어경계 오선택은 수정했다. 실제 학습 JEV head는 없다. 결정론적 fixture로 검증했을 뿐 연구 목표 일반화 정확도·속도 향상은 측정하지 않았다.
+- `P3-JEV-01`: rule baseline과 safety gate 분리는 `IN_PROGRESS`; 약어 단어경계 오선택과 단계 간 입력 결합을 수정했다. 실제 학습 JEV head는 없다. 결정론적 fixture로 검증했을 뿐 연구 목표 일반화 정확도·속도 향상은 측정하지 않았다.
 - `RUN-025`: 수열 물 상태 node 연결은 `VERIFIED`; 전체 RUN-025는 계속 `IN_PROGRESS`다. 이는 연결된 coating→drying/thermal/stirring 및 hydrothermal 개별 path의 software execution 범위다. coating/stirring/aquatic chemistry/measurement를 공통 변수와 물리 의미로 연결하는 자동 multi-model DAG는 미구현이다.
 - 실제 논문 코퍼스에서 검색 recall/precision, 색인 시간·메모리, 모델의 과학 판단 정확도, 실험 대비 물리 모델 오차는 외부 정답자료와 별도 benchmark가 필요하다.
-- Source commits: `ab25560` (`Improve RAG indexing and hydrothermal workflow`) and `abb08a0` (`Harden RAG fallback and JEV goal matching`).
+- Source commits: `ab25560` (`Improve RAG indexing and hydrothermal workflow`), `abb08a0` (`Harden RAG fallback and JEV goal matching`), and `cbdb85e` (`Keep hydrothermal decision inputs within one step`).
