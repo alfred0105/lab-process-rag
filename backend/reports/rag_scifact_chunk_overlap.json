@@ -1,0 +1,66 @@
+{
+  "dataset": "SciFact five-fold cross-validation dev claims with rationale sentence IDs",
+  "dataset_archive_sha256": "11c621288d41ac144d29b13b0f8503b3820b7d6e8b1f6ff24dff335c196d76be",
+  "runtime": {
+    "python": "3.12.14",
+    "platform": "macOS-27.0.1-arm64-arm-64bit",
+    "sqlite": "3.54.1"
+  },
+  "chunking": {
+    "strategy": "Pack adjacent abstract sentences under 1,000 characters; optionally repeat trailing sentences in next chunk.",
+    "max_chunk_characters": 1000,
+    "tested_overlaps_characters": [
+      0,
+      200
+    ]
+  },
+  "results": [
+    {
+      "overlap_characters": 0,
+      "documents": 5183,
+      "indexed_chunks": 10107,
+      "fold_claims": 1109,
+      "evidence_positive_claims": 693,
+      "hit_rate": {
+        "hit_at_1": 0.541126,
+        "hit_at_5": 0.796537,
+        "hit_at_10": 0.8557
+      },
+      "mrr_at_10": 0.650811,
+      "mean_unique_papers_in_top_10": 8.481,
+      "claims_with_duplicate_paper_chunks_in_top_10": 544,
+      "query_latency_ms": {
+        "median": 20.006,
+        "p95": 23.997
+      },
+      "index_seconds": 0.39
+    },
+    {
+      "overlap_characters": 200,
+      "documents": 5183,
+      "indexed_chunks": 10803,
+      "fold_claims": 1109,
+      "evidence_positive_claims": 693,
+      "hit_rate": {
+        "hit_at_1": 0.549784,
+        "hit_at_5": 0.802309,
+        "hit_at_10": 0.87013
+      },
+      "mrr_at_10": 0.65698,
+      "mean_unique_papers_in_top_10": 7.835,
+      "claims_with_duplicate_paper_chunks_in_top_10": 625,
+      "query_latency_ms": {
+        "median": 20.916,
+        "p95": 25.56
+      },
+      "index_seconds": 0.417
+    }
+  ],
+  "limitations": [
+    "SciFact is biomedical text, not Korean or materials-process literature.",
+    "Abstract sentence grouping approximates the app's PDF chunks but does not reproduce PDF layout or OCR extraction.",
+    "The five folds are used to compare fixed overlap settings; no final external test or material-domain evaluation is included.",
+    "Rationale-containing chunk recall does not measure entailment or citation precision.",
+    "In-memory SQLite timings are not persistent database or end-to-end API latency."
+  ]
+}

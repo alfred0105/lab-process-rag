@@ -72,6 +72,21 @@ PYTHONPATH=backend backend/.venv/bin/python backend/scripts/benchmark_rag_scifac
 
 상세 결과: `backend/reports/rag_scifact_sentence_chunks.json`.
 
+### RAG chunk overlap 비교 (SciFact 5-fold, 2026-11-30)
+
+재현 명령:
+
+```bash
+PYTHONPATH=backend backend/.venv/bin/python backend/scripts/benchmark_rag_scifact_chunk_overlap.py
+```
+
+| 후행 문장 겹침 | evidence-positive claims | hit@5 / hit@10 | MRR@10 | 상위 10개 평균 고유 논문 수 | 검색 지연 중앙값 / p95 | 색인 chunk |
+|---:|---:|---:|---:|---:|---:|---:|
+| 0자 | 693 | 79.65% / 85.57% | 0.651 | 8.481 | 20.006 / 23.997 ms | 10,107 |
+| 200자 | 693 | 80.23% / 87.01% | 0.657 | 7.835 | 20.916 / 25.560 ms | 10,803 |
+
+200자 겹침은 recall/MRR을 소폭 높였지만, 결과 목록의 논문 다양성을 낮추고 검색 지연과 index chunk 수를 늘렸다. 추가 중복 억제 없이 프로덕션 PDF indexing에 적용하지 않았다. 이 비교는 고정된 다섯 fold에서 실행한 biomedical 진단이며, 앱 PDF의 실제 paragraph/layout segmentation과 재료과학 도메인을 검증하지 않는다. 결과: `backend/reports/rag_scifact_chunk_overlap.json`.
+
 ### JEV 선택기 지연 검증 (2026-11-30)
 
 재현 명령(저장소 루트):
