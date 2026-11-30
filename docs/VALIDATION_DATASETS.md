@@ -64,6 +64,14 @@ PYTHONPATH=backend backend/.venv/bin/python backend/scripts/benchmark_rag_scifac
 
 이는 FTS 검색기가 이 biomedical dev split에서 하나 이상의 annotated evidence abstract를 상위 K개에 포함하는 빈도다. sentence-level excerpt correctness, entailment, citation precision, Gemma 답변 품질은 평가하지 않았다. 112개의 no-evidence claim은 evidence recall 분모에서 제외했으며, 공식 test split 300건에는 gold evidence가 제공되지 않아 평가에 사용하지 않았다. 인메모리 SQLite 시간은 영구 DB나 사용자 체감 API 시간 보장이 아니다.
 
+동일 dev 라벨의 sentence-rationale 진단도 별도로 실행했다. SciFact abstract 문장을 인접한 최대 1,000자 그룹으로 묶어 10,107개 chunk를 만들고, 공식 rationale sentence ID가 들어 있는 chunk를 gold로 평가했다. hit@1/5/10은 `0.500/0.782/0.851`, MRR@10은 `0.633`, median/p95 지연은 `19.684/24.292 ms`였다. 이는 abstract 전체를 한 chunk로 쓴 위 표의 문서 회수율과 chunk granularity가 달라 직접 비교할 정확도 순위가 아니다. 이 진단은 PDF ingestion 경계와 완전히 동일하지 않으며 문장 entailment는 채점하지 않는다. 재현 명령:
+
+```bash
+PYTHONPATH=backend backend/.venv/bin/python backend/scripts/benchmark_rag_scifact_sentence_chunks.py
+```
+
+상세 결과: `backend/reports/rag_scifact_sentence_chunks.json`.
+
 ### JEV 선택기 지연 검증 (2026-11-30)
 
 재현 명령(저장소 루트):

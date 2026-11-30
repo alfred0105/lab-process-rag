@@ -1,0 +1,32 @@
+{
+  "dataset": "SciFact official development split; sentence-index rationale labels",
+  "dataset_archive_sha256": "11c621288d41ac144d29b13b0f8503b3820b7d6e8b1f6ff24dff335c196d76be",
+  "runtime": {
+    "python": "3.12.14",
+    "platform": "macOS-27.0.1-arm64-arm-64bit",
+    "sqlite": "3.54.1"
+  },
+  "corpus_documents": 5183,
+  "evidence_chunks": 10107,
+  "chunking": "Group adjacent abstract sentences up to 1,000 characters; preserve sentence indexes.",
+  "evidence_positive_claims": 188,
+  "retrieval": {
+    "hit_rate_at_1": 0.5,
+    "hit_rate_at_5": 0.781915,
+    "hit_rate_at_10": 0.851064
+  },
+  "mrr_at_10": 0.633249,
+  "empty_result_claims": 0,
+  "query_latency_ms": {
+    "median": 19.684,
+    "p95": 24.292
+  },
+  "corpus_load_and_index_seconds": 0.399,
+  "limitations": [
+    "Biomedical claim rewrites and abstracts are not materials-process evidence.",
+    "This is a sentence-rationale diagnostic with a simulated chunk grouping, not PDF ingestion parity.",
+    "A hit means a retrieved chunk contains an annotated rationale sentence; sentence entailment is not rescored.",
+    "The SciFact dev split was used for evaluation; this is not a final untouched test.",
+    "In-memory SQLite latency is not persistent DB or end-to-end API latency."
+  ]
+}

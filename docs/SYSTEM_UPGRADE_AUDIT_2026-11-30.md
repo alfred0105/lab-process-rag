@@ -52,6 +52,8 @@
 - `backend/reports/rag_scifact_retrieval.json`
 - `backend/scripts/benchmark_jev_selector.py`
 - `backend/reports/jev_selector_latency.json`
+- `backend/scripts/benchmark_rag_scifact_sentence_chunks.py`
+- `backend/reports/rag_scifact_sentence_chunks.json`
 - `docs/VALIDATION_DATASETS.md`
 
 ## 확인된 검증
@@ -65,6 +67,7 @@
 - Playwright full E2E: **14 passed** (55.9 s).
 - Stored SciFact archive checksum verified; a reproducible in-memory SQLite FTS run indexed 5,183 abstracts and evaluated all 300 official dev claims. Among 188 evidence-positive claims, paper-level hit@1/5/10 was **0.691/0.883/0.926**, MRR@10 **0.774**, latest rerun median/p95 query latency **17.658/21.714 ms**, and corpus load+index **0.565 s**. No-evidence claims (112) were excluded from recall. The official test split has no gold evidence in the acquired release. This is biomedical document recall only, not materials-science or Gemma answer/citation accuracy.
 - RuleBased JEV selector was run 5,000 times over source-linked literature-derived process conditions (125 rows × 40 repeats): median/p95/p99 **0.1085/0.1303/0.3340 ms** in-process on macOS arm64. This excludes DB/API/Gemma/simulation time. Process-family names were used as routing goals; no expert next-action labels exist, so action counts are not correctness or utility scores.
+- Sentence-rationale diagnostic: 5,183 SciFact abstracts were grouped into 10,107 adjacent-sentence chunks capped near 1,000 characters. Among the 188 claims with annotated evidence, rationale-containing chunk hit@1/5/10 was **0.500/0.782/0.851**, MRR@10 **0.633**, median/p95 latency **19.684/24.292 ms**. This is a different granularity from full-abstract retrieval and an approximation of PDF chunking, so the scores should not be read as a direct regression or improvement; it does show that more specific evidence retrieval is a separate quality/recall tradeoff requiring evaluation.
 - `.venv/bin/ruff check`는 신규 RAG retrieval provider와 신규 RAG/수열 workflow tests에서 통과. 더 넓게 수정된 legacy module 집합을 함께 검사하면 35 style/structural findings가 남아 있어 repository-wide lint clean은 주장하지 않는다.
 - `git diff --check`: 통과.
 
@@ -72,6 +75,7 @@
 
 - `RAG-003`: 새 문단 insert/update/delete, topic 격리, 검색 페이지·evidence ID 유지 범위에서 `VERIFIED`.
 - `RAG-005`: `IN_PROGRESS`. SciFact dev split now has a reproducible document-retrieval baseline and saved report; see `backend/scripts/benchmark_rag_scifact.py` and `backend/reports/rag_scifact_retrieval.json`. This provides a non-domain baseline only. Korean/materials-process labeled data, semantic retrieval/reranker comparison, sentence evidence precision, and Gemma answer/citation entailment remain unverified.
+- A sentence-rationale chunk diagnostic is recorded as `RUN-037`; its lower hit rate is expected to be sensitive to chunk size and token overlap. No production chunking behavior changed from this diagnostic. Next RAG implementation should compare sentence-aware overlap/chunking against the exact ingestion pipeline on held-out domain data.
 - JEV selection latency is locally negligible for this narrow in-process path (`RUN-036`); there is no basis to optimize its selector loop further before profiling full request latency. `RuleBasedDecisionPolicy` is not a learned JEV, and accuracy/abstention quality remains unmeasured without expert-reviewed action labels.
 - 제목 조회 횟수는 3개 결과의 SQLite 회귀 테스트에서 3회에서 1회로 줄었음을 확인했다. 실제 대형 문헌 코퍼스의 wall-clock 개선이나 DB별 성능은 측정하지 않았으므로, 이를 전체 검색 latency 향상으로 일반화하지 않는다.
 - 실제 MacBook Air M5 / 24 GB에서 Ollama `gemma4:12b`는 약 9.98 GB로 로드되고 context 4096으로 동작 중이었다. compact JSON 1회 비교에서 JSON 데이터 입력은 105 tokens 감소했고 parser 이후 선택 결과는 같았다. Ollama가 해당 요청들의 prefill duration을 0으로 보고해 일관된 prefill 시간 비교는 얻지 못했다. Gemma 정확도 유지나 전반적 tokens/s 향상은 다중 과학 질의셋 없이 검증됐다고 주장하지 않는다.
