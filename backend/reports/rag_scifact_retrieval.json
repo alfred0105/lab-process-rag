@@ -24,10 +24,10 @@
     "portable_like_fallback": 0
   },
   "query_latency_ms": {
-    "median": 17.658,
-    "p95": 21.714
+    "median": 17.861,
+    "p95": 21.605
   },
-  "corpus_load_and_index_seconds": 0.565,
+  "corpus_load_and_index_seconds": 0.583,
   "limitations": [
     "Biomedical abstracts and claim rewrites; not materials-process domain accuracy.",
     "Document-level evidence recall only; annotated sentence rationale precision is not evaluated.",
