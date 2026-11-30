@@ -48,6 +48,9 @@
 - `docs/MASTER_ROADMAP.md`
 - `backend/tests/test_tool_registry.py`
 - `backend/tests/test_hydrothermal_workflow.py`
+- `backend/scripts/benchmark_rag_scifact.py`
+- `backend/reports/rag_scifact_retrieval.json`
+- `docs/VALIDATION_DATASETS.md`
 
 ## 확인된 검증
 
@@ -58,17 +61,18 @@
 - Ollama 구조화 입력 JSON에 compact separators를 적용해 의미상 동일한 key/value를 보존하면서 공백만 제거했다. 사용자가 실제 제공한 Zn acetate dihydrate/ethanol/MEA 코팅 기록의 Gemma 4:12B single-case A/B에서 prompt token count `690→585` (**−15.2%**), parsed bindings 및 누락 입력 결과는 동일했다. 이 한 건은 모델 정확도 보존의 일반 검증이 아니다. API generation/recovery, coating mapping, RAG safety focused suite **14 passed**.
 - Frontend production build: 성공, 1,767 modules, Vite chunk-size warning 없음. 프런트엔드 코드는 이번 변경에서 수정하지 않았다.
 - Playwright full E2E: **14 passed** (55.9 s).
+- Stored SciFact archive checksum verified; a reproducible in-memory SQLite FTS run indexed 5,183 abstracts and evaluated all 300 official dev claims. Among 188 evidence-positive claims, paper-level hit@1/5/10 was **0.691/0.883/0.926**, MRR@10 **0.774**, latest rerun median/p95 query latency **17.658/21.714 ms**, and corpus load+index **0.565 s**. No-evidence claims (112) were excluded from recall. The official test split has no gold evidence in the acquired release. This is biomedical document recall only, not materials-science or Gemma answer/citation accuracy.
 - `.venv/bin/ruff check`는 신규 RAG retrieval provider와 신규 RAG/수열 workflow tests에서 통과. 더 넓게 수정된 legacy module 집합을 함께 검사하면 35 style/structural findings가 남아 있어 repository-wide lint clean은 주장하지 않는다.
 - `git diff --check`: 통과.
 
 ## 로드맵 상태와 남은 한계
 
 - `RAG-003`: 새 문단 insert/update/delete, topic 격리, 검색 페이지·evidence ID 유지 범위에서 `VERIFIED`.
-- `RAG-005`: `NOT_STARTED` 유지. 이번에는 BM25와 summary 순위만 결합했다. 한국어·영어 정답셋, 의미검색, reranker 비교는 아직 없다.
+- `RAG-005`: `IN_PROGRESS`. SciFact dev split now has a reproducible document-retrieval baseline and saved report; see `backend/scripts/benchmark_rag_scifact.py` and `backend/reports/rag_scifact_retrieval.json`. This provides a non-domain baseline only. Korean/materials-process labeled data, semantic retrieval/reranker comparison, sentence evidence precision, and Gemma answer/citation entailment remain unverified.
 - 제목 조회 횟수는 3개 결과의 SQLite 회귀 테스트에서 3회에서 1회로 줄었음을 확인했다. 실제 대형 문헌 코퍼스의 wall-clock 개선이나 DB별 성능은 측정하지 않았으므로, 이를 전체 검색 latency 향상으로 일반화하지 않는다.
 - 실제 MacBook Air M5 / 24 GB에서 Ollama `gemma4:12b`는 약 9.98 GB로 로드되고 context 4096으로 동작 중이었다. compact JSON 1회 비교에서 JSON 데이터 입력은 105 tokens 감소했고 parser 이후 선택 결과는 같았다. Ollama가 해당 요청들의 prefill duration을 0으로 보고해 일관된 prefill 시간 비교는 얻지 못했다. Gemma 정확도 유지나 전반적 tokens/s 향상은 다중 과학 질의셋 없이 검증됐다고 주장하지 않는다.
 - `RAG-006`: `IN_PROGRESS` 유지. citation identity와 source type 경계는 존재하지만, 자연어 주장-근거 entailment의 정확도 평가는 미완료다.
 - `P3-JEV-01`: rule baseline과 safety gate 분리는 `IN_PROGRESS`; 약어 단어경계 오선택과 단계 간 입력 결합을 수정했다. 실제 학습 JEV head는 없다. 결정론적 fixture로 검증했을 뿐 연구 목표 일반화 정확도·속도 향상은 측정하지 않았다.
 - `RUN-025`: 수열 물 상태 node 연결은 `VERIFIED`; 전체 RUN-025는 계속 `IN_PROGRESS`다. 이는 연결된 coating→drying/thermal/stirring 및 hydrothermal 개별 path의 software execution 범위다. coating/stirring/aquatic chemistry/measurement를 공통 변수와 물리 의미로 연결하는 자동 multi-model DAG는 미구현이다.
 - 실제 논문 코퍼스에서 검색 recall/precision, 색인 시간·메모리, 모델의 과학 판단 정확도, 실험 대비 물리 모델 오차는 외부 정답자료와 별도 benchmark가 필요하다.
-- Source commits: `ab25560` (`Improve RAG indexing and hydrothermal workflow`), `abb08a0` (`Harden RAG fallback and JEV goal matching`), `cbdb85e` (`Keep hydrothermal decision inputs within one step`), `c25f904` (`Scale RAG ranking and verify index reuse`), `8159fc1` (`Batch RAG evidence paper title lookups`), `cbf9e64` (`Reuse JEV state during workflow planning`), and `bc37330` (`Compact structured Gemma request payloads`).
+- Source commits: `ab25560` (`Improve RAG indexing and hydrothermal workflow`), `abb08a0` (`Harden RAG fallback and JEV goal matching`), `cbdb85e` (`Keep hydrothermal decision inputs within one step`), `c25f904` (`Scale RAG ranking and verify index reuse`), `8159fc1` (`Batch RAG evidence paper title lookups`), `cbf9e64` (`Reuse JEV state during workflow planning`), and `bc37330` (`Compact structured Gemma request payloads`). The reproducible SciFact benchmark and its documentation are added in the current commit.

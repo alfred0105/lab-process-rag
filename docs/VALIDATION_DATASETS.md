@@ -15,7 +15,7 @@
 | 실험 과정·재료·조건 입력 / 문헌 레시피 검색 | Solution-based inorganic synthesis dataset, 35,675개(수열 20,037 + 침전 15,638) | 원본 JSON 로컬 다운로드: `data/validation/downloads/solution_synthesis_recipes.json`; CC BY 4.0로 배포된 Figshare record, 175,426,178 bytes | 레시피 필드/화학종/재료량/공정 단계 추출, 검색 회수율, 논문 DOI 연결 | 문헌 추출 값이며 실험 재현 성공, 실패 원인, 형상/입자 크기 ground truth 아님. 라이선스는 원 논문 데이터 availability/저장소 메타데이터를 함께 확인 |
 | 수열합성 조건에서 제품/의사결정 | ZeoSyn official README says 23,961 routes; downloaded workbook has 30,164 data rows, 3,122 DOI strings, 6,203 rows without DOI (count mismatch unresolved) | `data/validation/experimental/zeosyn/ZEOSYN.xlsx` + upstream MIT LICENSE; 10.7 MiB; count/DOI audit warning recorded in README | hydrothermal route 구조화, 문헌 내 조건/제품 프레임워크 탐색, 추천 후보의 과거 경로 근접성 (after record reconciliation and paper-wise holdout) | 제올라이트 전용. 다른 물질계에 일반화할 수 없고, 실제 성공률/수율·형상 레이블 아님. Workbook count mismatch와 DOI 결측을 정리하기 전에는 model validation corpus로 바로 쓰지 말 것. |
 | 입력 과정 → 여러 측정치 → 통합 분석 | University of Bath solvothermal CeO₂ | 7개 원본 파일 in `data/validation/experimental/bath-ceria/`; 개별 데이터 CC BY 4.0; 총 약 16 MiB | 출처 샘플 키를 유지한 XRD, SAXS, N₂ sorption, SEM/EDX, XPS, TPR, CO oxidation file ingestion과 cross-modal 연결 | 세리아/깊은 공융용매 연구로 ZnO 및 임의 수열 조건의 정답이 아님. 논문에 보고된 측정/샘플만 포함 |
-| 과학 주장·인용 근거 검색 | SciFact expert evidence annotations + abstract corpus | `data/validation/evidence/scifact/data.tar.gz`; 3.0 MiB; 1,409 claims (809 train / 300 dev / 300 test), 5,183 abstracts | SUPPORTED / REFUTED / NOT ENOUGH INFO 라우팅, 근거 문장 회수와 인용 연결의 plumbing 평가 | 생의학 초록 중심이라 재료/공정 과학 지식의 정확도 평가는 아님. claim annotation CC BY 4.0, abstract corpus ODC-By 1.0이라는 상이한 조건 보존 |
+| 과학 주장·인용 근거 검색 | SciFact expert evidence annotations + abstract corpus | `data/validation/evidence/scifact/data.tar.gz`; 3.0 MiB; 1,409 claims (809 train / 300 dev / 300 test), 5,183 abstracts | SUPPORTED / REFUTED / NOT ENOUGH INFO 라우팅, 근거 문장 회수와 인용 연결의 plumbing 평가. 2026-11-30 retrieval run uses the dev split because the released test split has no gold evidence in this archive. | 생의학 초록 중심이라 재료/공정 과학 지식의 정확도 평가는 아님. dev metrics are not a final untouched test. claim annotation CC BY 4.0, abstract corpus ODC-By 1.0이라는 상이한 조건 보존 |
 | JEV action 선택 / 도구 보류 | ZeoSyn, 솔루션 레시피의 출처·조건 필드 + SciFact evidence labels | 자료 확보됨. JEV action gold label은 미작성 | 입력 부족 시 보류/자료요청, 공정군별 retrieval/도구 선택 후보를 전문가 검토할 수 있음 | 공개 데이터에는 본 앱의 action schema(실행·요청·검토·보류)에 대한 검증된 정답 라벨이 없음. 별도 전문가 라벨셋 필요 |
 | 실험 결과·공정 변수 및 Bayesian optimization / 다음 실험 제안 | `docs/research-data/cross-domain-process-outcomes.csv`: 7개 문헌 기반 campaign, 총 125행 (ZnO/Co ciprofloxacin, CuFeO₂ BBD, PMMA Taguchi, 수열액화/공침 사례 등) | 저장소 내 source-linked reference CSV. 원본 공개 논문 URL/표·SI 위치와 데이터 품질 메모는 각 행에 기록 | 입력/출력 정규화, 같은 campaign의 factor→reported outcome 회고, paper/campaign-grouped holdout, BO 후보 비교 | 서로 다른 반응·단위·측정치의 행을 한 데이터셋처럼 섞어 하나의 모델 정답으로 쓰면 안 됨. 한 편·한 재료계의 작은 campaign은 범용 BO를 검증하지 않음. DOI/campaign 무작위 행 분할 금지. 각 원문의 조건·통계 품질 메모 확인 |
 | spin coating / 막 두께 | Polystyrene/glass 18행 문헌 표 + 공개 PMMA/Toluene qXRR 원시 곡선 | PMMA qXRR archive 로컬: `data/validation/downloads/qxrr_spincoating_zenodo_14602443.zip` (39,330,806 B, CC BY 4.0, SHA-256 `3b760948b8ae9af2d2397ac6ff1e2f46a7bb578ba2e0d140a80462bbd95fe65b`); nested archive contains 730 measured reflectivity curves, paper-trained model and author fit outputs | XRR data ingestion and time-resolved thickness/roughness trend analysis; published standard XRR/qXRR cross-check and PMMA final-thickness cases can anchor a separate benchmark after inputs/model assumptions are reconciled | author `result_spin.npy` are mlreflect fit estimates, not independent direct-thickness ground truth. The PMMA study does not expose all spin-simulation inputs (e.g. dispense volume/solution rheology); its PMMA/toluene/synchrotron setup cannot validate zinc-acetate/ethanol/MEA coating or the EBP result directly. Existing polystyrene table is CC BY-NC-ND and must not be copied |
@@ -43,7 +43,28 @@
 | `data/validation/measurements/sem_nist/metrics_sets.zip` | 787,689 B | MD5 `833cd9e976a1a21f601b651eeebe585d`; ZIP CRC 통과 | 포함; NIST attribution/public use |
 | `data/validation/measurements/tem_cobalt_oxide/Segmented_images.zip` | 28,497,230 B | MD5 `63edc9b44264f8a1397bff806d58eade`; full archive CRC pass | 포함; CC BY 4.0; 9 HDF5 files (20 ZIP members including metadata), about 671 MB each expanded; HDF5 signatures and full ZIP CRC checked |
 
-## 경량 로컬 실행 도구 평가
+## 로컬 검증 결과
+
+### SciFact RAG 회수율 검증 (2026-11-30)
+
+재현 명령(저장소 루트):
+
+```bash
+PYTHONPATH=backend backend/.venv/bin/python backend/scripts/benchmark_rag_scifact.py
+```
+
+스크립트는 압축 아카이브의 SHA-256을 확인하고 5,183개 abstract를 임시 in-memory SQLite의 기존 `SQLiteFTSProvider`로 검색한다. 300개 dev claim 중 gold evidence document가 있는 188개에 대한 paper-level 결과는 `backend/reports/rag_scifact_retrieval.json`에 저장한다.
+
+| 지표 | 결과 |
+|---|---:|
+| hit@1 / hit@5 / hit@10 | 0.691 / 0.883 / 0.926 |
+| MRR@10 | 0.774 |
+| Query latency median / p95 (latest rerun) | 17.658 / 21.714 ms |
+| Corpus load + index | 0.565 s |
+
+이는 FTS 검색기가 이 biomedical dev split에서 하나 이상의 annotated evidence abstract를 상위 K개에 포함하는 빈도다. sentence-level excerpt correctness, entailment, citation precision, Gemma 답변 품질은 평가하지 않았다. 112개의 no-evidence claim은 evidence recall 분모에서 제외했으며, 공식 test split 300건에는 gold evidence가 제공되지 않아 평가에 사용하지 않았다. 인메모리 SQLite 시간은 영구 DB나 사용자 체감 API 시간 보장이 아니다.
+
+### 경량 로컬 실행 도구 평가
 
 | 도구 | 역할·실제 연결 | 이 Mac에서의 현실성 | 이 도구가 해결하지 않는 문제 |
 |---|---|---|---|
