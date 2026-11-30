@@ -64,6 +64,23 @@ PYTHONPATH=backend backend/.venv/bin/python backend/scripts/benchmark_rag_scifac
 
 이는 FTS 검색기가 이 biomedical dev split에서 하나 이상의 annotated evidence abstract를 상위 K개에 포함하는 빈도다. sentence-level excerpt correctness, entailment, citation precision, Gemma 답변 품질은 평가하지 않았다. 112개의 no-evidence claim은 evidence recall 분모에서 제외했으며, 공식 test split 300건에는 gold evidence가 제공되지 않아 평가에 사용하지 않았다. 인메모리 SQLite 시간은 영구 DB나 사용자 체감 API 시간 보장이 아니다.
 
+### JEV 선택기 지연 검증 (2026-11-30)
+
+재현 명령(저장소 루트):
+
+```bash
+PYTHONPATH=backend backend/.venv/bin/python backend/scripts/benchmark_jev_selector.py
+```
+
+저장소의 source-linked literature outcome 125행에서 기록된 공정 인자·단위와 공정군 이름을 앱의 읽기 전용 입력 형식으로 옮겨 RuleBased selector를 40회씩 호출했다. 결과는 `backend/reports/jev_selector_latency.json`에 저장한다.
+
+| 지표 | 결과 |
+|---|---:|
+| selector calls | 5,000 |
+| 지연 중앙값 / p95 / p99 | 0.1085 / 0.1303 / 0.3340 ms |
+
+이는 Python 프로세스 내부의 규칙 선택 함수 시간만 측정한다. DB 조회, FastAPI, Gemma 설명 생성, 분석·시뮬레이션 실행은 포함하지 않는다. 공정군 이름을 routing goal로 사용했으며, 공개 데이터에 전문가의 다음 행동 정답 라벨이 없어 선택 정확도나 과학적 유용성을 측정하지 않았다.
+
 ### 경량 로컬 실행 도구 평가
 
 | 도구 | 역할·실제 연결 | 이 Mac에서의 현실성 | 이 도구가 해결하지 않는 문제 |

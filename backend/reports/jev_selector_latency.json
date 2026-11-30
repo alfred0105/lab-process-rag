@@ -1,0 +1,26 @@
+{
+  "benchmark": "RuleBasedDecisionPolicy selector latency only",
+  "source": "docs/research-data/cross-domain-process-outcomes.csv",
+  "source_rows": 125,
+  "selector_calls": 5000,
+  "repeats_per_row": 40,
+  "runtime": {
+    "python": "3.12.14",
+    "platform": "macOS-27.0.1-arm64-arm-64bit"
+  },
+  "latency_ms": {
+    "median": 0.1085,
+    "p95": 0.1303,
+    "p99": 0.334
+  },
+  "action_counts": {
+    "REQUEST_DATA": 2320,
+    "ABSTAIN": 2680
+  },
+  "limitations": [
+    "Measures in-process rule selector only; excludes API, database, Gemma, and simulation time.",
+    "The literature process-family field is passed as the routing goal; action counts are not accuracy labels.",
+    "No expert-reviewed next-action labels exist in this source table, so decision accuracy is not measured.",
+    "Rows from different process families are heterogeneous and are not treated as one scientific campaign."
+  ]
+}
