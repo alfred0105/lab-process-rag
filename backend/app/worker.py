@@ -458,7 +458,7 @@ def _execute_node(node_id:int,worker_id:str,generation:int,lease:Lease):
                     validation=adapter.validate_outputs(output)
                     if not validation.get("valid"): raise ValueError(f"phreeqc_output_invalid:{validation.get('reason')}")
                     output={"result":output,"validation":validation}; result_type="simulation"
-        elif node.tool_id.startswith(("coating.","mixing.")):
+        elif node.tool_id.startswith(("coating.","mixing.")) or node.tool_id=="hydrothermal.water_state.v1":
             adapter=ProcessSimulationAdapter(node.tool_id)
             raw_inputs=dict(resolved_inputs.get("inputs",{}))
             if node.tool_id=="coating.solvent.matrix.v1":
@@ -522,7 +522,7 @@ def _execute_node(node_id:int,worker_id:str,generation:int,lease:Lease):
                 if not simulation or simulation.status!="completed": raise RuntimeError("cached_PHREEQC_result_disappeared")
                 _link_simulation_to_node(db,current,simulation,reused=True)
                 current.output_json["handoff_provenance"]=handoff
-        elif current.tool_id.startswith(("coating.","mixing.")):
+        elif current.tool_id.startswith(("coating.","mixing.")) or current.tool_id=="hydrothermal.water_state.v1":
             definition=ToolRegistry().get(current.tool_id)
             if not definition: raise ValueError("process_simulation_tool_not_registered")
             process_step_id=(current.input_json or {}).get("process_step_id")
@@ -551,6 +551,9 @@ def _execute_node(node_id:int,worker_id:str,generation:int,lease:Lease):
                 "mixing.magnetic_stir_bar.v1":{"results.bar_tip_speed_m_s":("m/s","magnetic bar tip speed"),
                     "results.bar_length_reynolds_number":("1","bar-length Reynolds number"),
                     "results.bar_length_froude_number":("1","bar-length Froude number")},
+                "hydrothermal.water_state.v1":{"results.pure_water_saturation_pressure_mpa_abs":("MPa","pure-water saturation pressure reference, absolute"),
+                    "results.pure_water_saturation_pressure_bar_abs":("bar","pure-water saturation pressure reference, absolute"),
+                    "results.hold_time_h":("h","recorded hydrothermal hold time")},
             }
             typed_outputs={}
             for path,(unit,meaning) in result_paths[current.tool_id].items():
@@ -562,8 +565,8 @@ def _execute_node(node_id:int,worker_id:str,generation:int,lease:Lease):
                         "source_id":f"simulation-run:{simulation.id}:{path}","validation_status":"NUMERICALLY_VALID",
                         "review_status":"COMPUTED","tool_id":current.tool_id,"tool_version":definition.version,
                         "database_sha256":None,"uncertainty":None,"parent_data_ids":simulation.result_json["provenance"]["parent_data_ids"],
-                        "model_status":output.get("model",{}).get("status") if current.tool_id=="coating.solvent.matrix.v1" else None,
-                        "limitations":output.get("model",{}).get("limitations",[]) if current.tool_id=="coating.solvent.matrix.v1" else []}
+                        "model_status":(output.get("model",{}).get("status") if current.tool_id=="coating.solvent.matrix.v1" else output.get("status") if current.tool_id=="hydrothermal.water_state.v1" else None),
+                        "limitations":(output.get("model",{}).get("limitations",[]) if current.tool_id=="coating.solvent.matrix.v1" else output.get("limitations",[]) if current.tool_id=="hydrothermal.water_state.v1" else [])}
             current.result_type="simulation_run";current.result_id=simulation.id
             current.output_json={"simulation_run_id":simulation.id,"result":output,
                 "validation":simulation.result_json["provenance"]["validation"],"source_type":"SIMULATION",

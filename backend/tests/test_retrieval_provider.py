@@ -1,0 +1,88 @@
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from app.db.database import Base
+from app.db.models import EvidenceChunk, Paper, PaperSummary, ResearchTopic
+from app.services.retrieval.provider import SQLiteFTSProvider
+
+
+def test_fts_tracks_new_updated_and_deleted_paper_excerpts():
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    session = sessionmaker(bind=engine)()
+    provider = SQLiteFTSProvider()
+    try:
+        topic = ResearchTopic(name="retrieval-live-index")
+        session.add(topic)
+        session.flush()
+        paper = Paper(title="Solvent mixing study", filename="mixing.pdf", topic_id=topic.id)
+        session.add(paper)
+        session.commit()
+
+        assert provider.search(session, '"viscosity" (screening)') == []
+        chunk = EvidenceChunk(paper_id=paper.id, page=3, section="Methods",
+                             text="The screening viscosity was measured after solvent mixing.", chunk_index=0)
+        session.add(chunk)
+        session.commit()
+        results = provider.search(session, '"viscosity" (screening)')
+        assert [item["evidence_id"] for item in results] == [chunk.id]
+        assert results[0]["page"] == 3
+        assert results[0]["relevance_score"] > 0
+
+        chunk.text = "The sample was stored at room temperature."
+        session.commit()
+        assert provider.search(session, "viscosity screening") == []
+
+        session.delete(chunk)
+        session.commit()
+        assert provider.search(session, "room temperature") == []
+    finally:
+        session.close()
+        Base.metadata.drop_all(engine)
+        engine.dispose()
+
+
+def test_retrieval_is_topic_scoped_and_summary_only_hits_resolve_to_source_chunks():
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    session = sessionmaker(bind=engine)()
+    provider = SQLiteFTSProvider()
+    try:
+        first = ResearchTopic(name="retrieval-topic-a")
+        second = ResearchTopic(name="retrieval-topic-b")
+        session.add_all([first, second])
+        session.flush()
+        paper_a = Paper(title="A", filename="a.pdf", topic_id=first.id)
+        paper_b = Paper(title="B", filename="b.pdf", topic_id=second.id)
+        session.add_all([paper_a, paper_b])
+        session.flush()
+        source = EvidenceChunk(paper_id=paper_a.id, page=5, section="Results",
+                               text="A measured rheology result.", chunk_index=0)
+        other = EvidenceChunk(paper_id=paper_b.id, page=8, section="Results",
+                              text="A measured rheology result.", chunk_index=0)
+        session.add_all([source, other])
+        session.flush()
+        assert provider.search(session, "viscosity screening", topic_id=first.id) == []
+        summary = PaperSummary(paper_id=paper_a.id, summary="viscosity screening context",
+                               topics=["coating"], source_chunk_ids=[source.id])
+        session.add(summary)
+        session.commit()
+
+        results = provider.search(session, "viscosity screening", topic_id=first.id)
+        assert source.id in [item["evidence_id"] for item in results]
+        assert other.id not in [item["evidence_id"] for item in results]
+        assert any(item["retrieved_via"] == "paper summary" for item in results)
+        assert provider.search(session, "viscosity screening", topic_id=second.id) == []
+
+        summary.summary = "roughness analysis context"
+        session.commit()
+        assert provider.search(session, "viscosity screening", topic_id=first.id) == []
+        assert provider.search(session, "roughness analysis", topic_id=first.id)[0]["evidence_id"] == source.id
+
+        session.delete(summary)
+        session.commit()
+        assert provider.search(session, "roughness analysis", topic_id=first.id) == []
+    finally:
+        session.close()
+        Base.metadata.drop_all(engine)
+        engine.dispose()

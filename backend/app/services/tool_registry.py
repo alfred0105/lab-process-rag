@@ -40,7 +40,7 @@ _DEFINITIONS = (
     ToolDefinition("phreeqc.aqueous_equilibrium.v1", "PHREEQC aqueous equilibrium", "1", "simulation", ("pH", "temperature", "dissolved_totals", "database"), (), {"pH": ("pH",), "temperature": ("degC", "K"), "dissolved_totals": ("mol/kgw", "mmol/L", "mol/L")}, "speciation_and_saturation_indices", ("aqueous chemistry with supported species/database",), ("nucleation, precipitation kinetics, particle size, yield",), None, None, "Thermodynamic model uncertainty not quantified", "MODEL_SCOPE_REVIEWED", "review_inputs_before_run", True),
     ToolDefinition("phreeqc.aqueous_sweep.v1", "PHREEQC pH sweep", "1", "simulation", ("temperature", "pH_range", "dissolved_totals", "database"), (), {"temperature": ("degC", "K"), "pH_range": ("pH",), "dissolved_totals": ("mol/kgw", "mmol/L", "mol/L")}, "speciation_and_saturation_curve", ("fixed composition sweep within supported database",), ("actual titration path without feed/charge balance model",), None, None, "Thermodynamic model uncertainty not quantified", "MODEL_SCOPE_REVIEWED", "review_inputs_before_run", True),
     ToolDefinition("openfoam.simpleRushtonMRF.v1", "OpenFOAM Rushton MRF", "14", "simulation", ("supported_closed_vessel_geometry", "Rushton_impeller", "rpm", "density", "viscosity"), (), {"geometry": ("m",), "rpm": ("rpm",), "density": ("kg/m3",), "viscosity": ("m2/s",)}, "flow_field_and_power_trace", ("supported baffled closed fully-filled cylindrical vessel and 4/6 blade Rushton",), ("magnetic stir bars, dosing jets, reactive species transport, nucleation",), None, None, "No validated error model; case review required", "TEMPLATE_ONLY", "human_approval_and_external_vm_required", True),
-    ToolDefinition("hydrothermal.water_state.v1", "Hydrothermal water state", "1", "simulation", ("temperature_c", "hold_time_h", "fill_fraction"), (), {"temperature_c": ("degC",), "hold_time_h": ("h",), "fill_fraction": ("fraction",)}, "water_state_reference_values", ("water in supported temperature/pressure range",), ("material-specific growth length or yield",), None, None, "EOS/reference limits reported; no material-growth uncertainty", "REFERENCE_MODEL", "review_inputs_before_run", True),
+    ToolDefinition("hydrothermal.water_state.v1", "Hydrothermal water state", "1", "simulation", ("temperature_c", "hold_time_h"), (), {"temperature_c": ("degC",), "hold_time_h": ("h",), "fill_fraction": ("fraction",)}, "water_state_reference_values", ("water in supported temperature/pressure range",), ("material-specific growth length or yield",), None, None, "Pure-water saturation reference only; never a vessel rating or growth prediction", "REFERENCE_MODEL", "review_inputs_before_run", True),
     ToolDefinition("coating.spin_coating.v1", "Spin coating estimate", "1", "simulation", ("solution_properties", "drop_volume", "rpm_program", "substrate"), (), {"drop_volume": ("uL", "mL"), "rpm_program": ("rpm",)}, "film_estimate", ("known solution and substrate parameters",), ("unknown solvent/material properties silently inferred",), None, None, "Model assumptions reported; calibration required", "ESTIMATE_ONLY", "review_inputs_before_run", True),
     ToolDefinition("coating.spin.ebp.v1", "Spin coating film estimate", "1", "simulation", ("substrate_length_mm", "substrate_width_mm", "dispensed_volume_ml", "density_kg_m3", "dynamic_viscosity_pa_s", "coating_cycles", "spin_program"), (), {"substrate_length_mm": ("mm",), "substrate_width_mm": ("mm",), "dispensed_volume_ml": ("mL",), "density_kg_m3": ("kg/m3",), "dynamic_viscosity_pa_s": ("Pa·s",), "coating_cycles": ("cycles",), "spin_program": ("rpm", "s")}, "wet_film_thickness", ("recorded substrate, liquid properties, coating count, and staged spin program",), ("evaporation, edge bead, non-Newtonian flow, and calibrated dry thickness",), None, None, "First-order estimate; no predictive uncertainty", "ESTIMATE_ONLY", "review_inputs_before_run", True),
     ToolDefinition("coating.solvent.matrix.v1", "Solvent matrix property screening", "1", "simulation", ("recorded solvent materials", "temperature"), (), {"temperature_c": ("degC",), "density_kg_m3": ("kg/m3",), "dynamic_viscosity_pa_s": ("Pa·s",)}, "screening_density_and_viscosity", ("recorded ethanol/MEA/water solvent matrix",), ("ionic precursor effects, complexation, and formulation-specific calibrated properties",), None, None, "Generic liquid-mixture screening estimate; solute effects excluded", "SCREENING_ESTIMATE_SOLUTE_EXCLUDED", "review_inputs_before_run", True),
@@ -98,6 +98,8 @@ class RuleBasedDecisionPolicy:
                  "afm" if any(x in goal_text for x in ("afm","roughness","거칠기","표면")) else
                  "microscopy" if any(x in goal_text for x in ("sem","tem","microscopy","현미경","입자")) else
                  "phreeqc" if any(x in goal_text for x in ("phreeqc","speciation","equilibrium","수용액","화학종","포화")) else
+                 "hydrothermal" if any(x in goal_text for x in ("hydrothermal","autoclave","solvothermal","수열","오토클레이브")) else
+                 "mixing.magnetic_stir_bar" if any(x in goal_text for x in ("stir bar","magnetic stirring","교반","마그네틱 바")) else
                  "data_quality" if any(x in goal_text for x in ("quality","validat","missing","검증","누락","단위")) else None)
         ready=[item for item in recommendations if item["readiness"]=="READY" and item["category"] != "data_quality"]
         if targets:
@@ -194,6 +196,15 @@ class ResultValidator:
                 return {"valid":False,"reason":"phreeqc_saturation_index_schema_invalid"}
         if tool.tool_id=="phreeqc.aqueous_sweep.v1" and not isinstance(result.get("points"),list):
             return {"valid":False,"reason":"phreeqc_sweep_points_missing"}
+        if tool.tool_id=="hydrothermal.water_state.v1":
+            values=result.get("results")
+            if (result.get("model_id")!="IAPWS-IF97-water-saturation-reference"
+                    or result.get("status")!="WATER_THERMODYNAMIC_REFERENCE"
+                    or not isinstance(values,dict)
+                    or not isinstance(values.get("pure_water_saturation_pressure_mpa_abs"),(int,float))
+                    or not isinstance(values.get("pure_water_saturation_pressure_bar_abs"),(int,float))
+                    or not isinstance(result.get("limitations"),list) or not result["limitations"]):
+                return {"valid":False,"reason":"hydrothermal_water_reference_schema_invalid"}
         if tool.tool_id.startswith("xrd.") and "peaks" not in result and "observed_peaks" not in result:
             return {"valid":False,"reason":"xrd_peak_output_missing"}
         if tool.tool_id.startswith("xrd."):
@@ -276,6 +287,26 @@ def recommend_tools(record: dict, analysis_runs: list[dict], *, goal: str = "", 
             runs=[run for run in analysis_runs if str(run.get("modality","")).lower() in {"sem","tem"}]
             done=any(run.get("analysis_status")=="completed" for run in runs)
             item.update(readiness="ALREADY_ANALYZED" if done else "MISSING_INPUT",missing_inputs=[] if found else ["SEM/TEM image and calibrated pixel size"],reason="Microscopy analysis is already recorded." if done else "Image analysis runs when a scale-calibrated measurement is uploaded.")
+        elif tool["tool_id"] == "hydrothermal.water_state.v1":
+            temperature = []
+            hold_time = []
+            for value in conditions:
+                name = str(value.get("name", "")).casefold()
+                unit = str(value.get("unit") or "").casefold().replace("°", "deg")
+                numeric = _number_with_unit(value.get("value"), unit)
+                if numeric is None:
+                    continue
+                if any(token in name for token in ("temperature", "temp", "온도")) and unit in {"degc", "c", "degcelsius", "k", "degk", "kelvin"}:
+                    temperature.append(numeric - 273.15 if unit in {"k", "degk", "kelvin"} else numeric)
+                if any(token in name for token in ("hold time", "duration", "growth_time", "유지 시간", "유지시간")) and unit in {"h", "hr", "hour", "hours", "min", "minute", "minutes"}:
+                    hold_time.append(numeric / 60 if unit in {"min", "minute", "minutes"} else numeric)
+            missing = []
+            if not temperature:
+                missing.append("hydrothermal temperature with °C or K unit")
+            if not hold_time:
+                missing.append("hydrothermal hold time with h or min unit")
+            item.update(readiness="READY" if not missing else "MISSING_INPUT", missing_inputs=missing,
+                reason="Temperature and hold time are recorded; output is a pure-water saturation reference only." if not missing else "Hydrothermal water-state inputs are incomplete.")
         elif tool["tool_id"].startswith("phreeqc."):
             base_missing=[]
             pH=[v for v in conditions if "ph"==str(v.get("name","")).casefold().replace("_"," ") and _number_with_unit(v.get("value"),v.get("unit")) is not None and str(v.get("unit") or "pH").casefold() in {"ph",""}]

@@ -201,6 +201,59 @@ def plan_workflow(*, goal: str, record: dict, analysis_runs: list[dict],
             else:
                 action="REQUEST_DATA"
                 reasons=reasons or ["스핀 코팅 입력이 실행 계약을 통과하지 못했습니다."]
+    is_hydrothermal_goal=any(term in goal_text for term in ("hydrothermal", "autoclave", "solvothermal", "수열", "오토클레이브"))
+    hydrothermal_workflow_planned=False
+    if action!="GENERATE_EXPLANATION" and is_hydrothermal_goal:
+        hydrothermal_workflow_planned=True
+        raw_values=(simulation_inputs or {}).get("hydrothermal")
+        values=dict(raw_values) if isinstance(raw_values,dict) else {}
+        if not values:
+            # 명시적인 수열 단계의 온도·유지 시간만 단위 변환해 사용한다.
+            # 공정 기록에 없는 충전율이나 반응 압력은 추정하지 않는다.
+            from app.services.tool_registry import _number_with_unit
+            candidate_steps=[]
+            for step in record.get("steps", []):
+                step_name=str(step.get("name", "")).casefold()
+                if not any(term in step_name for term in ("hydrothermal", "autoclave", "solvothermal", "수열", "오토클레이브")):
+                    continue
+                temperature=None
+                hold_time=None
+                for variable in step.get("variables", []):
+                    name=str(variable.get("name", "")).casefold()
+                    unit=str(variable.get("unit") or "").casefold().replace("°", "deg")
+                    numeric=_number_with_unit(variable.get("value"), unit)
+                    if numeric is None:
+                        continue
+                    if any(token in name for token in ("temperature", "temp", "온도")) and unit in {"degc", "c", "k", "degk", "kelvin"}:
+                        temperature=numeric-273.15 if unit in {"k", "degk", "kelvin"} else numeric
+                    if any(token in name for token in ("hold", "duration", "growth_time", "유지", "반응 시간")) and unit in {"h", "hr", "hour", "hours", "min", "minute", "minutes"}:
+                        hold_time=numeric/60 if unit in {"min", "minute", "minutes"} else numeric
+                if temperature is not None and hold_time is not None:
+                    candidate_steps.append((step.get("id"), temperature, hold_time))
+            if len(candidate_steps)==1:
+                step_id,temperature,hold_time=candidate_steps[0]
+                values={"temperature_c":temperature,"hold_time_h":hold_time}
+                if step_id is not None:
+                    process_step_id=step_id
+        if not values:
+            action="REQUEST_DATA"
+            missing=["수열 단계의 온도(°C)와 유지 시간(h 또는 min)"]
+            reasons=["수열합성 입력은 해당 공정 기록에서 명확히 식별할 수 있을 때만 자동 연결합니다. 충전율은 선택값이며, 반응 압력·용기 안전 등급은 이 계산으로 판단하지 않습니다."]
+        else:
+            from app.services.tool_adapters import ProcessSimulationAdapter
+            try:
+                ProcessSimulationAdapter("hydrothermal.water_state.v1").validate_inputs(values)
+            except (TypeError,ValueError) as exc:
+                action="REQUEST_DATA"
+                missing=[str(exc)]
+                reasons=["수열 물 상태 계산 입력이 범위·형식 검증을 통과하지 못했습니다."]
+            else:
+                nodes=[{"key":"hydrothermal_water_state","tool_id":"hydrothermal.water_state.v1",
+                    "depends_on":[],"inputs":{"inputs":values,"process_step_id":process_step_id}}]
+                selected_id="hydrothermal.water_state.v1"
+                action="RUN_SIMULATION"
+                executable=True
+                reasons=["IAPWS-IF97 순수 물 포화압 참고 계산을 공정 단계에 연결합니다. 이는 반응기 설계압력이나 성장 결과 예측이 아닙니다."]
     requested_modality = ("xrd" if any(term in goal_text for term in ("xrd", "diffraction", "회절", "결정상")) else
                           "afm" if any(term in goal_text for term in ("afm", "roughness", "거칠기")) else
                           "microscopy" if any(term in goal_text for term in ("sem", "tem", "microscopy", "현미경", "입자")) else None)
@@ -214,7 +267,7 @@ def plan_workflow(*, goal: str, record: dict, analysis_runs: list[dict],
     if action != "GENERATE_EXPLANATION" and is_phreeqc_goal and not selected_id:
         selected_id = "phreeqc.aqueous_equilibrium.v1"
         selected = next((item for item in recommendations if item["tool_id"] == selected_id), None)
-    if coating_workflow_planned:
+    if coating_workflow_planned or hydrothermal_workflow_planned:
         pass
     elif action == "RUN_DATA_VALIDATION" and selected_id == "experiment.data_quality.v1":
         nodes = [{"key": "validate_record", "tool_id": "experiment.data_quality.v1", "depends_on": [], "inputs": {}}]

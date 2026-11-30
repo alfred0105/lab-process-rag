@@ -12,6 +12,7 @@ from app.services.simulation.film_postprocess import simulate_film_drying, simul
 from app.services.simulation.spin_coating import estimate_spin_coated_film
 from app.services.simulation.solution_properties import estimate_solvent_matrix_properties
 from app.services.simulation.magnetic_stirring import characterize_magnetic_stirring
+from app.services.simulation.hydrothermal import calculate_hydrothermal_water_state
 from app.services.tool_registry import ResultValidator, ToolRegistry
 
 
@@ -107,13 +108,14 @@ class PHREEQCAdapter:
 
 
 class ProcessSimulationAdapter:
-    """Explicit-input adapters for the linked coating process models."""
+    """Explicit-input adapters for linked coating and hydrothermal models."""
     REQUIRED = {
         "coating.solvent.matrix.v1": {"temperature_c"},
         "mixing.magnetic_stir_bar.v1": {"bar_length_mm", "bar_diameter_mm", "rpm", "liquid_density_kg_m3", "dynamic_viscosity_pa_s"},
         "coating.spin.ebp.v1": {"substrate_length_mm", "substrate_width_mm", "dispensed_volume_ml", "density_kg_m3", "dynamic_viscosity_pa_s", "coating_cycles", "spin_program"},
         "coating.drying.solvent.v1": {"wet_thickness_um", "solids_volume_fraction", "solid_molar_volume_m3_mol", "solvents", "temperature_c", "mass_transfer_m_s", "duration_s"},
         "coating.thermal.profile.v1": {"ambient_temperature_c", "anneal_temperature_c", "ramp_rate_c_min", "hold_time_min"},
+        "hydrothermal.water_state.v1": {"temperature_c", "hold_time_h"},
     }
 
     def __init__(self, tool_id: str):
@@ -133,6 +135,10 @@ class ProcessSimulationAdapter:
             if not isinstance(inputs["spin_program"], list) or not inputs["spin_program"]:
                 raise ValueError("spin_program_required")
         numeric = [value for key, value in inputs.items() if key not in {"spin_program", "solvents", "substrate_material", "coating_material", "materials"}]
+        if self.tool_id == "hydrothermal.water_state.v1":
+            numeric = [inputs[key] for key in self.REQUIRED[self.tool_id]]
+            if inputs.get("fill_fraction") is not None:
+                numeric.append(inputs["fill_fraction"])
         if self.tool_id in {"coating.spin.ebp.v1", "mixing.magnetic_stir_bar.v1"}:
             numeric = [value for key, value in inputs.items() if key not in {"spin_program", "solvents", "substrate_material", "coating_material", "materials"}
                 and not (key in {"density_kg_m3", "liquid_density_kg_m3", "dynamic_viscosity_pa_s"} and isinstance(value, dict) and "$ref" in value)]
@@ -152,6 +158,8 @@ class ProcessSimulationAdapter:
                 raise ValueError("recorded_materials_do_not_support_solvent_matrix_estimate")
             return {"properties": {key: estimate[key] for key in ("density_kg_m3", "dynamic_viscosity_pa_s")},
                 "model": estimate, "source_type": "MODEL_ESTIMATE"}
+        if self.tool_id == "hydrothermal.water_state.v1":
+            return calculate_hydrothermal_water_state(**prepared)
         functions = {
             "mixing.magnetic_stir_bar.v1": characterize_magnetic_stirring,
             "coating.spin.ebp.v1": estimate_spin_coated_film,

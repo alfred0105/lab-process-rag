@@ -21,6 +21,29 @@ def test_tool_selection_does_not_claim_phreeqc_predicts_material_growth():
     assert "not a learned JEV" in result["notice"]
 
 
+def test_jev_style_policy_selects_hydrothermal_water_reference_from_recorded_inputs():
+    record={"id":2,"topic_id":4,"demo":False,"status":"success","steps":[
+        {"name":"Hydrothermal growth","order_index":1,"variables":[
+            {"name":"Temperature","value":"150","unit":"°C"},
+            {"name":"Hold time","value":"90","unit":"min"}]}],"materials":[],"results":[]}
+    result=recommend_tools(record,[],goal="hydrothermal pressure reference")
+    selected=next(item for item in result["recommendations"] if item["tool_id"]=="hydrothermal.water_state.v1")
+    assert selected["readiness"]=="READY"
+    assert result["decision"]["tool_id"]=="hydrothermal.water_state.v1"
+    assert result["decision"]["action"]=="RUN_SIMULATION"
+
+
+def test_hydrothermal_tool_does_not_require_optional_fill_fraction():
+    from app.services.tool_adapters import ProcessSimulationAdapter
+    adapter=ProcessSimulationAdapter("hydrothermal.water_state.v1")
+    checked=adapter.validate_inputs({"temperature_c":150,"hold_time_h":1.5})
+    result=adapter.execute(checked)
+    validation=adapter.validate_outputs(result)
+    assert validation["valid"]
+    assert "not a rated-autoclave pressure calculation" in result["limitations"][0]
+    assert result["results"]["pure_water_saturation_pressure_mpa_abs"] > 0
+
+
 def test_validation_gate_never_executes_a_review_required_model():
     result=ValidationGate.validate({"readiness":"READY","execution_policy":"human_approval_and_external_vm_required"})
     assert result["allowed"] is False

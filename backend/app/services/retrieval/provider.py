@@ -1,80 +1,179 @@
-from abc import ABC, abstractmethod
-from sqlalchemy import String, cast, text
+"""Topic-scoped FTS retrieval with live index maintenance and LIKE fallback."""
+from __future__ import annotations
+
+import logging
+import re
+import weakref
+
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
+
 from app.db.models import EvidenceChunk, Paper, PaperSummary
 
-class RetrievalProvider(ABC):
-    @abstractmethod
-    def search(self, db: Session, query: str, limit: int = 10, topic_id: int | None = None): ...
+logger = logging.getLogger(__name__)
+
+
+class RetrievalProvider:
+    def search(self, db: Session, query: str, limit: int = 10, topic_id: int | None = None):
+        raise NotImplementedError
+
 
 class SQLiteFTSProvider(RetrievalProvider):
-    """FTS5 retrieval with portable LIKE fallback for SQLite builds lacking FTS5."""
-    def __init__(self): self._fts_ready = False
+    """FTS5 BM25 search; external-content triggers keep uploaded evidence searchable."""
+
+    def __init__(self):
+        # API 테스트와 내장 앱은 provider 하나를 여러 SQLite DB에서 공유할 수 있어
+        # 인덱스 준비 상태를 provider 전역이 아니라 DB engine별로 보관한다.
+        self._ready_engines = weakref.WeakSet()
+
     def ensure_index(self, db: Session):
-        if self._fts_ready: return
+        engine = db.get_bind()
+        if engine in self._ready_engines:
+            return
         try:
-            db.execute(text("CREATE VIRTUAL TABLE IF NOT EXISTS evidence_fts USING fts5(text, content='evidence_chunks', content_rowid='id')"))
-            db.execute(text("CREATE VIRTUAL TABLE IF NOT EXISTS paper_summary_fts USING fts5(summary, topics, content='paper_summaries', content_rowid='id')"))
-            db.execute(text("INSERT INTO evidence_fts(evidence_fts) VALUES('rebuild')"))
-            db.execute(text("INSERT INTO paper_summary_fts(paper_summary_fts) VALUES('rebuild')")); db.commit(); self._fts_ready = True
-        except Exception:
+            existing = db.execute(text(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name IN "
+                "('evidence_fts','paper_summary_fts')"
+            )).scalars().all()
+            existing_triggers = set(db.execute(text(
+                "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN "
+                "('evidence_fts_ai','evidence_fts_ad','evidence_fts_au',"
+                "'paper_summary_fts_ai','paper_summary_fts_ad','paper_summary_fts_au')"
+            )).scalars().all())
+            expected_triggers = {"evidence_fts_ai", "evidence_fts_ad", "evidence_fts_au",
+                                 "paper_summary_fts_ai", "paper_summary_fts_ad", "paper_summary_fts_au"}
+            rebuild = len(existing) != 2 or existing_triggers != expected_triggers
+            db.execute(text("CREATE VIRTUAL TABLE IF NOT EXISTS evidence_fts USING "
+                            "fts5(text, content='evidence_chunks', content_rowid='id')"))
+            db.execute(text("CREATE VIRTUAL TABLE IF NOT EXISTS paper_summary_fts USING "
+                            "fts5(summary, topics, content='paper_summaries', content_rowid='id')"))
+            # external-content FTS는 원본 테이블 변경을 자동 반영하지 않으므로,
+            # PDF 문단과 요약의 추가·수정·삭제를 검색 인덱스에 동기화한다.
+            db.execute(text("CREATE TRIGGER IF NOT EXISTS evidence_fts_ai AFTER INSERT ON evidence_chunks BEGIN "
+                            "INSERT INTO evidence_fts(rowid,text) VALUES(new.id,new.text); END"))
+            db.execute(text("CREATE TRIGGER IF NOT EXISTS evidence_fts_ad AFTER DELETE ON evidence_chunks BEGIN "
+                            "INSERT INTO evidence_fts(evidence_fts,rowid,text) VALUES('delete',old.id,old.text); END"))
+            db.execute(text("CREATE TRIGGER IF NOT EXISTS evidence_fts_au AFTER UPDATE ON evidence_chunks BEGIN "
+                            "INSERT INTO evidence_fts(evidence_fts,rowid,text) VALUES('delete',old.id,old.text); "
+                            "INSERT INTO evidence_fts(rowid,text) VALUES(new.id,new.text); END"))
+            db.execute(text("CREATE TRIGGER IF NOT EXISTS paper_summary_fts_ai AFTER INSERT ON paper_summaries BEGIN "
+                            "INSERT INTO paper_summary_fts(rowid,summary,topics) "
+                            "VALUES(new.id,new.summary,CAST(new.topics AS TEXT)); END"))
+            db.execute(text("CREATE TRIGGER IF NOT EXISTS paper_summary_fts_ad AFTER DELETE ON paper_summaries BEGIN "
+                            "INSERT INTO paper_summary_fts(paper_summary_fts,rowid,summary,topics) "
+                            "VALUES('delete',old.id,old.summary,CAST(old.topics AS TEXT)); END"))
+            db.execute(text("CREATE TRIGGER IF NOT EXISTS paper_summary_fts_au AFTER UPDATE ON paper_summaries BEGIN "
+                            "INSERT INTO paper_summary_fts(paper_summary_fts,rowid,summary,topics) "
+                            "VALUES('delete',old.id,old.summary,CAST(old.topics AS TEXT)); "
+                            "INSERT INTO paper_summary_fts(rowid,summary,topics) "
+                            "VALUES(new.id,new.summary,CAST(new.topics AS TEXT)); END"))
+            # 색인이나 트리거가 처음 설치될 때만 전체 재구축하고,
+            # 정상적인 서버 재시작에서는 논문 전체를 다시 스캔하지 않는다.
+            if rebuild:
+                db.execute(text("INSERT INTO evidence_fts(evidence_fts) VALUES('rebuild')"))
+                db.execute(text("INSERT INTO paper_summary_fts(paper_summary_fts) VALUES('rebuild')"))
+            db.commit()
+            self._ready_engines.add(engine)
+        except SQLAlchemyError:
             db.rollback()
+            logger.warning("SQLite FTS5 unavailable; retrieval will use the portable LIKE fallback.", exc_info=True)
+
+    @staticmethod
+    def _tokens(query: str) -> list[str]:
+        # 사용자 검색어의 FTS 연산자와 문장부호는 구분자로 처리한다.
+        # 인용부호나 괄호 하나 때문에 검색 전체가 실패하는 일을 막는다.
+        return list(dict.fromkeys(re.findall(r"[^\W_]+", query, flags=re.UNICODE)))[:24]
+
+    @staticmethod
+    def _rrf(rank: int, *, weight: float) -> float:
+        return weight / (60 + rank)
+
     def search(self, db: Session, query: str, limit: int = 10, topic_id: int | None = None):
         self.ensure_index(db)
-        terms = [t for t in query.split() if t]
-        if not terms: return []
+        terms = self._tokens(query or "")
+        if not terms:
+            return []
+        limit = max(1, min(int(limit), 100))
+        match_query = " OR ".join('"' + term.replace('"', '""') + '"' for term in terms)
         try:
-            match_query = " OR ".join('"'+t.replace('"','')+'"' for t in terms)
-            if topic_id is None:
-                summary_sql="SELECT rowid, bm25(paper_summary_fts) AS rank FROM paper_summary_fts WHERE paper_summary_fts MATCH :q ORDER BY rank LIMIT :limit"
-                summary_params={"q":match_query,"limit":limit}
-                full_sql="SELECT rowid, bm25(evidence_fts) AS rank FROM evidence_fts WHERE evidence_fts MATCH :q ORDER BY rank LIMIT :limit"
-                full_params=summary_params
-            else:
-                summary_sql="SELECT ps.id AS rowid, bm25(paper_summary_fts) AS rank FROM paper_summary_fts JOIN paper_summaries ps ON ps.id=paper_summary_fts.rowid JOIN papers p ON p.id=ps.paper_id WHERE paper_summary_fts MATCH :q AND p.topic_id=:topic_id ORDER BY rank LIMIT :limit"
-                summary_params={"q":match_query,"limit":limit,"topic_id":topic_id}
-                full_sql="SELECT ec.id AS rowid, bm25(evidence_fts) AS rank FROM evidence_fts JOIN evidence_chunks ec ON ec.id=evidence_fts.rowid JOIN papers p ON p.id=ec.paper_id WHERE evidence_fts MATCH :q AND p.topic_id=:topic_id ORDER BY rank LIMIT :limit"
-                full_params=summary_params
-            summary_rows = db.execute(text(summary_sql), summary_params).all()
-            summary_ids = [row.rowid for row in summary_rows]
-            summary_scores = {row.rowid: 2.0/(1+abs(float(row.rank))) for row in summary_rows}
-            summary_query=db.query(PaperSummary).filter(PaperSummary.id.in_(summary_ids)) if summary_ids else None
-            if summary_query is not None and topic_id is not None: summary_query=summary_query.join(Paper).filter(Paper.topic_id==topic_id)
-            summaries=summary_query.all() if summary_query is not None else []
-            summary_chunk_ids = []
-            summary_chunk_scores = {}
-            for summary in summaries:
-                for chunk_id in summary.source_chunk_ids:
-                    if chunk_id not in summary_chunk_scores:
-                        summary_chunk_ids.append(chunk_id)
-                        summary_chunk_scores[chunk_id] = summary_scores[summary.id]
-            rows = db.execute(text(full_sql), full_params).all()
-            direct_ids = [row.rowid for row in rows]
-            scores = {row.rowid: 1/(1+abs(float(row.rank))) for row in rows}
-            # Summary matches identify papers; direct full-text matches are the
-            # first passages opened for the answer. Summary-linked excerpts fill
-            # remaining slots when they reveal relevant papers with different wording.
-            ids = list(dict.fromkeys(direct_ids + summary_chunk_ids))
-            chunk_query=db.query(EvidenceChunk).filter(EvidenceChunk.id.in_(ids)) if ids else None
-            if chunk_query is not None and topic_id is not None: chunk_query=chunk_query.join(Paper).filter(Paper.topic_id==topic_id)
-            chunks=chunk_query.all() if chunk_query is not None else []
-            order = {chunk_id:index for index,chunk_id in enumerate(ids)}
-            chunks.sort(key=lambda chunk: order[chunk.id])
-            return [self._format(db,chunk,max(scores.get(chunk.id,0),summary_chunk_scores.get(chunk.id,0)),"paper summary" if chunk.id in summary_chunk_scores else "full text") for chunk in chunks[:limit]]
-        except Exception:
-            q = "%"+terms[0]+"%"
-            chunk_query=db.query(EvidenceChunk).join(Paper).filter(EvidenceChunk.text.ilike(q))
-            if topic_id is not None: chunk_query=chunk_query.filter(Paper.topic_id==topic_id)
-            chunks = chunk_query.limit(limit).all()
-            if len(chunks)<limit:
-                summary_query=db.query(PaperSummary).join(Paper).filter(PaperSummary.summary.ilike(q)|cast(PaperSummary.topics,String).ilike(q))
-                if topic_id is not None: summary_query=summary_query.filter(Paper.topic_id==topic_id)
-                summaries=summary_query.limit(limit-len(chunks)).all()
-                extra_ids=[chunk_id for summary in summaries for chunk_id in summary.source_chunk_ids]
-                extra=db.query(EvidenceChunk).filter(EvidenceChunk.id.in_(extra_ids)).all() if extra_ids else []
-                seen={chunk.id for chunk in chunks}; chunks += [chunk for chunk in extra if chunk.id not in seen]
-            return [self._format(db,chunk,0.1) for chunk in chunks[:limit]]
+            summary_sql = (
+                "SELECT ps.id AS rowid, bm25(paper_summary_fts) AS rank "
+                "FROM paper_summary_fts JOIN paper_summaries ps ON ps.id=paper_summary_fts.rowid "
+                "JOIN papers p ON p.id=ps.paper_id WHERE paper_summary_fts MATCH :q "
+                "AND p.topic_id=:topic_id ORDER BY rank LIMIT :candidate_limit"
+                if topic_id is not None else
+                "SELECT rowid, bm25(paper_summary_fts) AS rank FROM paper_summary_fts "
+                "WHERE paper_summary_fts MATCH :q ORDER BY rank LIMIT :candidate_limit"
+            )
+            full_sql = (
+                "SELECT ec.id AS rowid, bm25(evidence_fts) AS rank FROM evidence_fts "
+                "JOIN evidence_chunks ec ON ec.id=evidence_fts.rowid JOIN papers p ON p.id=ec.paper_id "
+                "WHERE evidence_fts MATCH :q AND p.topic_id=:topic_id ORDER BY rank LIMIT :candidate_limit"
+                if topic_id is not None else
+                "SELECT rowid, bm25(evidence_fts) AS rank FROM evidence_fts "
+                "WHERE evidence_fts MATCH :q ORDER BY rank LIMIT :candidate_limit"
+            )
+            params = {"q": match_query, "topic_id": topic_id, "candidate_limit": min(limit * 4, 400)}
+            summary_rows = db.execute(text(summary_sql), params).all()
+            full_rows = db.execute(text(full_sql), params).all()
+
+            # 원문과 요약의 BM25 원점수는 서로 직접 비교하기 어려우므로
+            # 각 목록의 순위 기반 reciprocal-rank fusion으로 후보를 합친다.
+            fused: dict[int, float] = {}
+            for weight, rows in ((0.7, full_rows), (0.3, summary_rows)):
+                for rank, row in enumerate(rows, start=1):
+                    fused[row.rowid] = fused.get(row.rowid, 0.0) + self._rrf(rank, weight=weight)
+            summaries = []
+            if summary_rows:
+                summary_ids = [row.rowid for row in summary_rows]
+                summary_query = db.query(PaperSummary).filter(PaperSummary.id.in_(summary_ids))
+                if topic_id is not None:
+                    summary_query = summary_query.join(Paper).filter(Paper.topic_id == topic_id)
+                summaries = summary_query.all()
+                linked_ids = list(dict.fromkeys(
+                    chunk_id for summary in summaries for chunk_id in summary.source_chunk_ids
+                ))
+                if linked_ids:
+                    linked_query = db.query(EvidenceChunk).join(Paper).filter(EvidenceChunk.id.in_(linked_ids))
+                    if topic_id is not None:
+                        linked_query = linked_query.filter(Paper.topic_id == topic_id)
+                    for rank, chunk in enumerate(linked_query.order_by(EvidenceChunk.id).all(), start=1):
+                        fused[chunk.id] = fused.get(chunk.id, 0.0) + self._rrf(rank, weight=0.15)
+
+            if not fused:
+                return []
+            ids = sorted(fused, key=lambda item: (-fused[item], item))
+            chunk_query = db.query(EvidenceChunk).filter(EvidenceChunk.id.in_(ids))
+            if topic_id is not None:
+                chunk_query = chunk_query.join(Paper).filter(Paper.topic_id == topic_id)
+            by_id = {chunk.id: chunk for chunk in chunk_query.all()}
+            via_summary = {chunk_id for summary in summaries if summary_rows for chunk_id in summary.source_chunk_ids}
+            return [self._format(db, by_id[item], fused[item],
+                                 "hybrid summary + full text" if item in via_summary and item in {r.rowid for r in full_rows}
+                                 else "paper summary" if item in via_summary else "full text")
+                    for item in ids if item in by_id][:limit]
+        except SQLAlchemyError:
+            db.rollback()
+            logger.warning("FTS query failed; using all query terms in the portable LIKE fallback.", exc_info=True)
+            from sqlalchemy import or_
+            filters = [EvidenceChunk.text.ilike(f"%{term}%") for term in terms]
+            chunk_query = db.query(EvidenceChunk).join(Paper).filter(or_(*filters))
+            if topic_id is not None:
+                chunk_query = chunk_query.filter(Paper.topic_id == topic_id)
+            matches = []
+            for chunk in chunk_query.limit(1000).all():
+                text_value = chunk.text.casefold()
+                hit_count = sum(term.casefold() in text_value for term in terms)
+                if hit_count:
+                    matches.append((hit_count / len(terms), chunk))
+            matches.sort(key=lambda item: (-item[0], item[1].id))
+            return [self._format(db, chunk, score, "portable full text") for score, chunk in matches[:limit]]
+
     @staticmethod
-    def _format(db,c,score,retrieved_via="full text"):
-        p=db.get(Paper,c.paper_id)
-        return {"evidence_id":c.id,"paper_id":c.paper_id,"paper_title":p.title if p else "Unknown","page":c.page,"section":c.section,"text":c.text,"relevance_score":score,"source_type":"paper","retrieved_via":retrieved_via}
+    def _format(db: Session, chunk: EvidenceChunk, score: float, retrieved_via: str = "full text"):
+        paper = db.get(Paper, chunk.paper_id)
+        return {"evidence_id": chunk.id, "paper_id": chunk.paper_id,
+                "paper_title": paper.title if paper else "Unknown", "page": chunk.page,
+                "section": chunk.section, "text": chunk.text, "relevance_score": score,
+                "source_type": "paper", "retrieved_via": retrieved_via}
