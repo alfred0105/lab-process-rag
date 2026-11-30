@@ -1,0 +1,83 @@
+{
+  "dataset": "Solution-based inorganic synthesis recipes",
+  "source_path": "data/validation/downloads/solution_synthesis_recipes.json",
+  "source_bytes": 175426178,
+  "source_sha256": "0f6df92072c4529388a6a904bee2c7563886dede9f8739f12a81d00b8b2958a3",
+  "record_count": 35675,
+  "unique_doi_count": 27031,
+  "doi_grouping": {
+    "records_missing_doi": 0,
+    "single_record_doi_groups": 20672,
+    "multi_record_doi_groups": 6359,
+    "maximum_records_per_doi": 14
+  },
+  "process_type_counts": {
+    "precipitation": 15638,
+    "hydrothermal": 20037
+  },
+  "missing_record_fields": {
+    "doi": {
+      "count": 0,
+      "fraction": 0.0
+    },
+    "target_formula": {
+      "count": 0,
+      "fraction": 0.0
+    },
+    "reaction_string": {
+      "count": 0,
+      "fraction": 0.0
+    },
+    "precursors": {
+      "count": 0,
+      "fraction": 0.0
+    },
+    "quantities": {
+      "count": 4875,
+      "fraction": 0.13665
+    },
+    "solvents": {
+      "count": 10753,
+      "fraction": 0.301416
+    },
+    "operations": {
+      "count": 599,
+      "fraction": 0.01679
+    }
+  },
+  "paragraph_text": {
+    "truncated_marker_records": 35675,
+    "length_min_median_p95_max": [
+      105,
+      105,
+      105,
+      105
+    ]
+  },
+  "operations": {
+    "total": 301677,
+    "types": {
+      "HeatingOperation": 56066,
+      "MixingOperation": 133197,
+      "PurificationOperation": 63628,
+      "DryingOperation": 30758,
+      "CoolingOperation": 13846,
+      "ShapingOperation": 4182
+    },
+    "nonempty_condition_field_counts": {
+      "temperature": 92014,
+      "time": 82881,
+      "atmosphere": 16841,
+      "mixing_media": 71964,
+      "mixing_device": 3430
+    }
+  },
+  "doi_reaction_formula_collision_rows": 4128,
+  "interpretation": [
+    "Structured extracted recipe records can support schema/unit normalization and DOI-grouped splits.",
+    "paragraph_string is visibly truncated in every record and must not be indexed or cited as complete source evidence.",
+    "Missing quantities, solvents, operations, or conditions remain unknown; do not fill them from neighboring records.",
+    "Repeated DOI/reaction/formula tuples are review candidates, not proven duplicates; compare full factors before any deduplication.",
+    "The corpus has no measured outcome labels and does not validate yield, product morphology, or causal recommendations."
+  ]
+}

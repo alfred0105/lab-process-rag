@@ -56,6 +56,9 @@
 - `backend/reports/rag_scifact_sentence_chunks.json`
 - `backend/scripts/benchmark_rag_scifact_chunk_overlap.py`
 - `backend/reports/rag_scifact_chunk_overlap.json`
+- `backend/scripts/audit_solution_recipe_dataset.py`
+- `backend/reports/solution_recipe_dataset_audit.json`
+- `docs/VALIDATION_DATASETS.md`
 - `docs/VALIDATION_DATASETS.md`
 
 ## 확인된 검증
@@ -71,6 +74,7 @@
 - RuleBased JEV selector was run 5,000 times over source-linked literature-derived process conditions (125 rows × 40 repeats): median/p95/p99 **0.1085/0.1303/0.3340 ms** in-process on macOS arm64. This excludes DB/API/Gemma/simulation time. Process-family names were used as routing goals; no expert next-action labels exist, so action counts are not correctness or utility scores.
 - Sentence-rationale diagnostic: 5,183 SciFact abstracts were grouped into 10,107 adjacent-sentence chunks capped near 1,000 characters. Among the 188 claims with annotated evidence, rationale-containing chunk hit@1/5/10 was **0.500/0.782/0.851**, MRR@10 **0.633**, median/p95 latency **19.684/24.292 ms**. This is a different granularity from full-abstract retrieval and an approximation of PDF chunking, so the scores should not be read as a direct regression or improvement; it does show that more specific evidence retrieval is a separate quality/recall tradeoff requiring evaluation.
 - Five-fold chunk-overlap diagnostic: 1,109 claims / 693 evidence-positive rationales. Adding 200 trailing characters of sentence overlap moved hit@5 **0.797→0.802**, hit@10 **0.856→0.870**, and MRR **0.651→0.657**, while mean distinct papers in top 10 fell **8.481→7.835**, query median/p95 increased **20.006/23.997→20.916/25.560 ms**, and chunk rows increased **10,107→10,803**. No production ingestion change was made because overlap-deduplication is needed to preserve context diversity.
+- Acquired recipe corpus audit: checksum matched; 35,675 rows, 27,031 DOI groups, all rows have formula/reaction string and DOI; all 35,675 `paragraph_string` values are exactly 105 characters and contain `<...>`; 4,875 records lack quantities, 10,753 lack solvents, 599 lack operations. This asset is structured extracted metadata, not complete source text. Truncated paragraphs must not be indexed/cited as full evidence; absent fields stay unknown.
 - `.venv/bin/ruff check`는 신규 RAG retrieval provider와 신규 RAG/수열 workflow tests에서 통과. 더 넓게 수정된 legacy module 집합을 함께 검사하면 35 style/structural findings가 남아 있어 repository-wide lint clean은 주장하지 않는다.
 - `git diff --check`: 통과.
 
