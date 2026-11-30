@@ -5,11 +5,10 @@ import logging
 import re
 import weakref
 
+from app.db.models import EvidenceChunk, Paper, PaperSummary
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
-
-from app.db.models import EvidenceChunk, Paper, PaperSummary
 
 logger = logging.getLogger(__name__)
 
@@ -156,7 +155,8 @@ class SQLiteFTSProvider(RetrievalProvider):
             if topic_id is not None:
                 chunk_query = chunk_query.join(Paper).filter(Paper.topic_id == topic_id)
             by_id = {chunk.id: chunk for chunk in chunk_query.all()}
-            return [self._format(db, by_id[item], fused[item],
+            paper_titles = self._paper_titles(db, [chunk.paper_id for chunk in by_id.values()])
+            return [self._format(by_id[item], fused[item], paper_titles,
                                  "hybrid summary + full text" if item in via_summary_ids and item in {r.rowid for r in full_rows}
                                  else "paper summary" if item in via_summary_ids else "full text")
                     for item in ids if item in by_id][:limit]
@@ -205,14 +205,22 @@ class SQLiteFTSProvider(RetrievalProvider):
                 scored[chunk.id] = (chunk, max(score, previous[1] if previous else 0.0), True)
 
         ranked = sorted(scored.values(), key=lambda item: (-item[1], item[0].id))[:limit]
-        return [self._format(db, chunk, score, "portable summary + full text" if from_summary
+        paper_titles = self._paper_titles(db, [chunk.paper_id for chunk, _, _ in ranked])
+        return [self._format(chunk, score, paper_titles, "portable summary + full text" if from_summary
                              else "portable full text")
                 for chunk, score, from_summary in ranked]
 
     @staticmethod
-    def _format(db: Session, chunk: EvidenceChunk, score: float, retrieved_via: str = "full text"):
-        paper = db.get(Paper, chunk.paper_id)
+    def _paper_titles(db: Session, paper_ids: list[int]) -> dict[int, str]:
+        """선택된 근거의 제목만 묶어 조회해 문단 수에 비례하는 DB 왕복을 막는다."""
+        if not paper_ids:
+            return {}
+        return dict(db.query(Paper.id, Paper.title).filter(Paper.id.in_(set(paper_ids))).all())
+
+    @staticmethod
+    def _format(chunk: EvidenceChunk, score: float, paper_titles: dict[int, str],
+                retrieved_via: str = "full text"):
         return {"evidence_id": chunk.id, "paper_id": chunk.paper_id,
-                "paper_title": paper.title if paper else "Unknown", "page": chunk.page,
+                "paper_title": paper_titles.get(chunk.paper_id, "Unknown"), "page": chunk.page,
                 "section": chunk.section, "text": chunk.text, "relevance_score": score,
                 "source_type": "paper", "retrieved_via": retrieved_via}

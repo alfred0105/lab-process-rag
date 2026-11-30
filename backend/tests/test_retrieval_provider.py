@@ -1,9 +1,8 @@
-from sqlalchemy import create_engine, event
-from sqlalchemy.orm import sessionmaker
-
 from app.db.database import Base
 from app.db.models import EvidenceChunk, Paper, PaperSummary, ResearchTopic
 from app.services.retrieval.provider import SQLiteFTSProvider
+from sqlalchemy import create_engine, event
+from sqlalchemy.orm import sessionmaker
 
 
 def test_fts_tracks_new_updated_and_deleted_paper_excerpts():
@@ -80,6 +79,45 @@ def test_restarted_provider_reuses_fts_index_instead_of_rebuilding(tmp_path):
         results = restarted_provider.search(session, "catalyst phase")
         assert [item["evidence_id"] for item in results] == [chunk.id]
         assert not any("values('rebuild')" in statement for statement in observed_sql)
+    finally:
+        session.close()
+        Base.metadata.drop_all(engine)
+        engine.dispose()
+
+
+def test_result_titles_are_loaded_with_one_query_for_multiple_papers():
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    session = sessionmaker(bind=engine)()
+    provider = SQLiteFTSProvider()
+    try:
+        topic = ResearchTopic(name="batched-paper-titles")
+        session.add(topic)
+        session.flush()
+        papers = [Paper(title=f"Paper {i}", filename=f"paper-{i}.pdf", topic_id=topic.id)
+                  for i in range(3)]
+        session.add_all(papers)
+        session.flush()
+        session.add_all([
+            EvidenceChunk(paper_id=paper.id, page=1, section="Results",
+                          text="Catalyst mixing improves measured conversion.", chunk_index=0)
+            for paper in papers
+        ])
+        session.commit()
+        provider.ensure_index(session)
+        paper_queries = []
+
+        @event.listens_for(engine, "before_cursor_execute")
+        def record_title_query(_conn, _cursor, statement, _parameters, _context, _executemany):
+            normalized = " ".join(statement.casefold().split())
+            if "from papers where papers.id in" in normalized:
+                paper_queries.append(normalized)
+
+        results = provider.search(session, "catalyst mixing conversion", topic_id=topic.id)
+
+        assert len(results) == 3
+        assert {item["paper_title"] for item in results} == {"Paper 0", "Paper 1", "Paper 2"}
+        assert len(paper_queries) == 1
     finally:
         session.close()
         Base.metadata.drop_all(engine)
