@@ -1,8 +1,9 @@
+from sqlalchemy import create_engine, event
+from sqlalchemy.orm import sessionmaker
+
 from app.db.database import Base
 from app.db.models import EvidenceChunk, Paper, PaperSummary, ResearchTopic
 from app.services.retrieval.provider import SQLiteFTSProvider
-from sqlalchemy import create_engine, event
-from sqlalchemy.orm import sessionmaker
 
 
 def test_fts_tracks_new_updated_and_deleted_paper_excerpts():
@@ -167,6 +168,43 @@ def test_retrieval_is_topic_scoped_and_summary_only_hits_resolve_to_source_chunk
         session.delete(summary)
         session.commit()
         assert provider.search(session, "roughness analysis", topic_id=first.id) == []
+    finally:
+        session.close()
+        Base.metadata.drop_all(engine)
+        engine.dispose()
+
+
+def test_summary_id_collision_never_adds_an_unrelated_chunk_as_evidence():
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    session = sessionmaker(bind=engine)()
+    provider = SQLiteFTSProvider()
+    try:
+        topic = ResearchTopic(name="summary-id-collision")
+        session.add(topic)
+        session.flush()
+        source_paper = Paper(title="Summary source", filename="source.pdf", topic_id=topic.id)
+        unrelated_paper = Paper(title="Unrelated same-topic paper", filename="other.pdf", topic_id=topic.id)
+        session.add_all([source_paper, unrelated_paper])
+        session.flush()
+        source_chunk = EvidenceChunk(paper_id=source_paper.id, page=2, section="Methods",
+                                     text="A documented coating protocol.", chunk_index=0)
+        unrelated_chunk = EvidenceChunk(paper_id=unrelated_paper.id, page=7, section="Results",
+                                        text="Unrelated catalytic conversion result.", chunk_index=0)
+        session.add_all([source_chunk, unrelated_chunk])
+        session.flush()
+        # 요약과 근거 문단의 PK는 각 테이블 범위이므로, 숫자 ID를 의도적으로 충돌시킨다.
+        summary = PaperSummary(id=unrelated_chunk.id, paper_id=source_paper.id,
+                               summary="coating protocol indexed only in this summary",
+                               topics=[], source_chunk_ids=[source_chunk.id])
+        session.add(summary)
+        session.commit()
+
+        results = provider.search(session, "coating protocol", topic_id=topic.id)
+        returned_ids = {item["evidence_id"] for item in results}
+        assert source_chunk.id in returned_ids
+        assert unrelated_chunk.id not in returned_ids
+        assert all(item["paper_title"] == "Summary source" for item in results)
     finally:
         session.close()
         Base.metadata.drop_all(engine)

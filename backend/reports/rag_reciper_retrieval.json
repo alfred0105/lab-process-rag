@@ -21,7 +21,7 @@
   "streams": {
     "paragraph": {
       "indexed_chunks": 12162,
-      "index_build_seconds": 0.509,
+      "index_build_seconds": 0.596,
       "paper_hit_rate": {
         "at_1": 0.758789,
         "at_5": 0.902344,
@@ -181,13 +181,13 @@
         }
       },
       "query_latency_ms": {
-        "median": 19.844,
-        "p95": 23.071
+        "median": 19.777,
+        "p95": 22.687
       }
     },
     "recipe": {
       "indexed_chunks": 544,
-      "index_build_seconds": 0.039,
+      "index_build_seconds": 0.04,
       "paper_hit_rate": {
         "at_1": 0.538086,
         "at_5": 0.633789,
@@ -347,13 +347,13 @@
         }
       },
       "query_latency_ms": {
-        "median": 9.215,
-        "p95": 9.818
+        "median": 9.094,
+        "p95": 9.645
       }
     },
     "combined": {
       "indexed_chunks": 12706,
-      "index_build_seconds": 0.554,
+      "index_build_seconds": 0.552,
       "paper_hit_rate": {
         "at_1": 0.813477,
         "at_5": 0.9375,
@@ -513,8 +513,8 @@
         }
       },
       "query_latency_ms": {
-        "median": 20.697,
-        "p95": 24.49
+        "median": 20.429,
+        "p95": 23.601
       }
     }
   },

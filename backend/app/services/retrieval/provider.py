@@ -5,10 +5,11 @@ import logging
 import re
 import weakref
 
-from app.db.models import EvidenceChunk, Paper, PaperSummary
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
+
+from app.db.models import EvidenceChunk, Paper, PaperSummary
 
 logger = logging.getLogger(__name__)
 
@@ -122,9 +123,8 @@ class SQLiteFTSProvider(RetrievalProvider):
             # 원문과 요약의 BM25 원점수는 서로 직접 비교하기 어려우므로
             # 각 목록의 순위 기반 reciprocal-rank fusion으로 후보를 합친다.
             fused: dict[int, float] = {}
-            for weight, rows in ((0.7, full_rows), (0.3, summary_rows)):
-                for rank, row in enumerate(rows, start=1):
-                    fused[row.rowid] = fused.get(row.rowid, 0.0) + self._rrf(rank, weight=weight)
+            for rank, row in enumerate(full_rows, start=1):
+                fused[row.rowid] = self._rrf(rank, weight=0.7)
             summaries = []
             via_summary_ids: set[int] = set()
             if summary_rows:
@@ -134,7 +134,8 @@ class SQLiteFTSProvider(RetrievalProvider):
                     summary_query = summary_query.join(Paper).filter(Paper.topic_id == topic_id)
                 summaries = summary_query.all()
                 # 요약의 출처 ID가 같은 논문에 속하는지 다시 확인해,
-                # 잘못된 summary link가 다른 문단을 근거로 끌어오지 못하게 한다.
+                # table별 PK 숫자가 우연히 겹친 다른 문단을 근거로 섞지 못하게 한다.
+                summaries_by_id = {summary.id: summary for summary in summaries}
                 source_papers = {chunk_id: summary.paper_id for summary in summaries
                                  for chunk_id in summary.source_chunk_ids}
                 linked_ids = list(source_papers)
@@ -142,11 +143,20 @@ class SQLiteFTSProvider(RetrievalProvider):
                     linked_query = db.query(EvidenceChunk).join(Paper).filter(EvidenceChunk.id.in_(linked_ids))
                     if topic_id is not None:
                         linked_query = linked_query.filter(Paper.topic_id == topic_id)
-                    linked_chunks = [chunk for chunk in linked_query.all()
-                                     if source_papers.get(chunk.id) == chunk.paper_id]
-                    via_summary_ids = {chunk.id for chunk in linked_chunks}
-                    for rank, chunk in enumerate(sorted(linked_chunks, key=lambda item: item.id), start=1):
-                        fused[chunk.id] = fused.get(chunk.id, 0.0) + self._rrf(rank, weight=0.15)
+                    linked_chunks = {chunk.id: chunk for chunk in linked_query.all()
+                                     if source_papers.get(chunk.id) == chunk.paper_id}
+                    # 요약 순위는 출처로 지정된 문단에만 전달하고, 요약 테이블의 ID는
+                    # 근거 문단 점수에 직접 넣지 않아 서로 다른 표의 PK 충돌을 막는다.
+                    for rank, row in enumerate(summary_rows, start=1):
+                        summary = summaries_by_id.get(row.rowid)
+                        if summary is None:
+                            continue
+                        for chunk_id in summary.source_chunk_ids:
+                            chunk = linked_chunks.get(chunk_id)
+                            if chunk is None or chunk.paper_id != summary.paper_id:
+                                continue
+                            fused[chunk.id] = fused.get(chunk.id, 0.0) + self._rrf(rank, weight=0.3)
+                            via_summary_ids.add(chunk.id)
 
             if not fused:
                 return self._like_search(db, terms, limit, topic_id)
