@@ -50,4 +50,4 @@
 - `P3-JEV-01`: rule baseline과 safety gate 분리는 `IN_PROGRESS`; 실제 학습 JEV head는 없다. 이번 선택 경로도 작은 결정론적 fixture로 검증했을 뿐 연구 목표 일반화 정확도·속도 향상은 측정하지 않았다.
 - `RUN-025`: 수열 물 상태 node 연결은 `VERIFIED`; 전체 RUN-025는 계속 `IN_PROGRESS`다. 이는 연결된 coating→drying/thermal/stirring 및 hydrothermal 개별 path의 software execution 범위다. coating/stirring/aquatic chemistry/measurement를 공통 변수와 물리 의미로 연결하는 자동 multi-model DAG는 미구현이다.
 - 실제 논문 코퍼스에서 검색 recall/precision, 색인 시간·메모리, 모델의 과학 판단 정확도, 실험 대비 물리 모델 오차는 외부 정답자료와 별도 benchmark가 필요하다.
-- Source commit: 이 감사 문서 갱신 후 기록.
+- Source commit: `ab25560` (`Improve RAG indexing and hydrothermal workflow`). Roadmap commit reference is recorded in the follow-up documentation commit.
