@@ -1,12 +1,24 @@
 import json
+from contextlib import nullcontext
+from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 from app.services.phase6_hybrid import (
-    ScientificContextError, build_scientific_prompt, build_decision_context,
-    build_explanation_context, _safe_evidence, artifact_is_compatible,
-    explanation_schema, validate_generated_explanation, _early_exit_gate,
+    ROUTE_EXPLANATION_BLOCKED,
+    ROUTE_GENERATE,
+    Phase6HybridRuntime,
+    ScientificContextError,
+    _early_exit_gate,
     _evaluate_sandbox_exit_router,
+    _safe_evidence,
+    artifact_is_compatible,
+    build_decision_context,
+    build_explanation_context,
+    build_scientific_prompt,
+    explanation_schema,
+    validate_generated_explanation,
 )
 from app.services.scientific_state_v2 import SCIENTIFIC_STATE_SCHEMA_VERSION
 
@@ -165,3 +177,98 @@ def test_invalid_provenance_blocks_model_context():
     state["provenance"]["validity"] = "INVALID"
     _, metadata = build_scientific_prompt(state, "request")
     assert metadata["provenance_valid"] is False
+
+
+class _FakeTensor:
+    def __init__(self, values):
+        self.values = np.asarray(values)
+
+    def __getitem__(self, index):
+        return _FakeTensor(self.values[index])
+
+    def detach(self):
+        return self
+
+    def float(self):
+        return self
+
+    def cpu(self):
+        return self
+
+    def numpy(self):
+        return self.values
+
+
+def _runtime_for_inference_test():
+    runtime = object.__new__(Phase6HybridRuntime)
+    runtime.heads = object()
+    runtime.metadata = {"source_label": "REVIEWED_TEST_FIXTURE", "final_confidence_threshold": 0.5}
+    runtime.ood_thresholds = {"28": 1.0}
+
+    class FakeBackbone:
+        model = SimpleNamespace(eval=lambda: None)
+        torch = SimpleNamespace(inference_mode=nullcontext)
+        early_hidden_calls = 0
+
+        def format_decision_tokens(self, _prompt):
+            return {"input_ids": "fixture"}
+
+        def early_hidden(self, *_args, **_kwargs):
+            self.early_hidden_calls += 1
+            return {"probabilities": _FakeTensor([[0, 0.9, 0, 0, 0.05, 0.05]]),
+                    "ood": False, "exit_layer": 28, "executed_layers": 28, "trace": []}
+
+        def metadata(self):
+            return {"model": "test fixture"}
+
+        def format_tokens(self, *_args, **_kwargs):
+            return {"input_ids": "explanation fixture"}
+
+        def generate_structured_from_full_prefill(self, *_args, **_kwargs):
+            answer = json.dumps({"final_safe_action": "ANALYZE",
+                "explanation": "기록된 분석 결과를 검토합니다.",
+                "evidence_claim": "논문에서 이 관찰을 보고했습니다.",
+                "citations": ["paper:1/chunk:1/page:1"]}, ensure_ascii=False)
+            return answer, 32, 4.0, 0
+
+    runtime.backbone = FakeBackbone()
+    runtime._gates = dict
+    return runtime
+
+
+@pytest.mark.parametrize(("mode", "evidence", "expected_status"), [
+    ("research", [], "GENERATION_SKIPPED_NO_VALIDATED_EVIDENCE"),
+    ("sandbox", [{"_server_verified": True, "evidence_status": "SUPPORTED",
+        "citation": "paper:1/chunk:1/page:1", "chunk_id": "1", "text": "verified excerpt"}],
+        "GENERATION_SKIPPED_UNVERIFIED_SANDBOX"),
+])
+def test_explanation_blocked_route_matches_skipped_generation(mode, evidence, expected_status):
+    result = _runtime_for_inference_test().infer(valid_state(), "explain the decision",
+        evidence=evidence, explanation_requested=True, mode=mode)
+    assert result["routing_status"] == ROUTE_EXPLANATION_BLOCKED
+    assert result["generation_validation_status"] == expected_status
+    assert result["generated_output_accepted"] is False
+
+
+def test_explanation_route_is_generate_only_when_grounded_generation_runs():
+    evidence = [{"_server_verified": True, "evidence_status": "SUPPORTED",
+        "citation": "paper:1/chunk:1/page:1", "chunk_id": "1", "text": "verified excerpt"}]
+    result = _runtime_for_inference_test().infer(valid_state(), "explain the decision",
+        evidence=evidence, explanation_requested=True, mode="research")
+    assert result["routing_status"] == ROUTE_GENERATE
+    assert result["generated_output_accepted"] is True
+    assert result["generated_citations"] == ["paper:1/chunk:1/page:1"]
+
+
+def test_invalid_research_provenance_reports_explanation_as_blocked_before_model_load():
+    state = valid_state()
+    state["provenance"]["validity"] = "INVALID"
+    runtime = _runtime_for_inference_test()
+
+    result = runtime.infer(state, "explain the decision", explanation_requested=True, mode="research")
+
+    assert runtime.backbone.early_hidden_calls == 0
+    assert result["routing_status"] == ROUTE_EXPLANATION_BLOCKED
+    assert result["generation_required"] is True
+    assert result["generation_validation_status"] == "GENERATION_SKIPPED_INVALID_PROVENANCE"
+    assert result["generated_output_accepted"] is False

@@ -30,6 +30,7 @@ EXIT_LAYER_NUMBERS = (7, 14, 21, 28)
 ROUTE_DECISION_ONLY = "DECISION_ONLY"
 ROUTE_CONTINUE = "CONTINUE_BACKBONE"
 ROUTE_GENERATE = "GENERATE_EXPLANATION"
+ROUTE_EXPLANATION_BLOCKED = "EXPLANATION_BLOCKED"
 ROUTE_REVIEW = "REQUEST_REVIEW"
 ROUTE_ABSTAIN = "ABSTAIN"
 
@@ -853,7 +854,9 @@ class Phase6HybridRuntime:
                               or (state.get("pending_reviews") or {}).get("analysis_review_count", 0)
                               or (state.get("pending_reviews") or {}).get("optimization_review_count", 0))
         if mode == "research" and not context_meta["provenance_valid"]:
-            return self._early_reject(context_meta, reason="데이터 출처 또는 품질 검증이 통과하지 않아 판단을 보류합니다.", action="ABSTAIN")
+            return self._early_reject(context_meta,
+                reason="데이터 출처 또는 품질 검증이 통과하지 않아 판단을 보류합니다.",
+                action="ABSTAIN", explanation_requested=explanation_requested)
         if self.heads is None:
             self.load_heads()
         encoded = self.backbone.format_decision_tokens(prompt)
@@ -881,11 +884,22 @@ class Phase6HybridRuntime:
             safe_action = "ABSTAIN"; override = "LOW_CONFIDENCE"
         probs_map = {name: float(probs[ACTIONS.index(name)]) for name in ACTIONS}
         decision_latency = (time.perf_counter() - started) * 1000
-        status = ROUTE_GENERATE if explanation_requested else ROUTE_ABSTAIN if safe_action == "ABSTAIN" else ROUTE_REVIEW if safe_action == "REQUEST_REVIEW" else ROUTE_DECISION_ONLY
+        safe_evidence = []
+        if explanation_requested:
+            safe_evidence, _ = _safe_evidence(evidence)
+        can_generate_explanation = (explanation_requested and mode == "research"
+                                    and context_meta["provenance_valid"] and bool(safe_evidence))
+        if explanation_requested:
+            status = ROUTE_GENERATE if can_generate_explanation else ROUTE_EXPLANATION_BLOCKED
+        elif safe_action == "ABSTAIN":
+            status = ROUTE_ABSTAIN
+        elif safe_action == "REQUEST_REVIEW":
+            status = ROUTE_REVIEW
+        else:
+            status = ROUTE_DECISION_ONLY
         generated_text = None; generated_tokens = 0; generation_latency = 0.0; kv_bytes = 0; generated_citations = []
         generation_status = "NOT_REQUESTED"
         if explanation_requested:
-            safe_evidence, _ = _safe_evidence(evidence)
             if mode != "research":
                 generated_text = "샌드박스 입력만으로는 연구 설명을 생성하지 않습니다. 실제 연구 기록과 서버 검증 논문 근거를 연결해 주세요."
                 generation_status = "GENERATION_SKIPPED_UNVERIFIED_SANDBOX"
@@ -961,14 +975,17 @@ class Phase6HybridRuntime:
         }
 
     @staticmethod
-    def _early_reject(context_meta, *, reason, action):
+    def _early_reject(context_meta, *, reason, action, explanation_requested=False):
         return {"raw_predicted_action": action, "final_safe_action": action,
                 "action_probabilities": {a: 1.0 if a == action else 0.0 for a in ACTIONS},
                 "confidence": 1.0, "calibration_status": "NOT_RUN_INPUT_REJECTED", "ood_status": "NOT_RUN",
-                "safety_override": reason, "routing_status": ROUTE_ABSTAIN,
-                "exit_layer": 0, "executed_layers": 0, "layer_trace": [], "generation_required": False,
+                "safety_override": reason,
+                "routing_status": ROUTE_EXPLANATION_BLOCKED if explanation_requested else ROUTE_ABSTAIN,
+                "exit_layer": 0, "executed_layers": 0, "layer_trace": [],
+                "generation_required": bool(explanation_requested),
                 "generated_text": None, "generated_token_count": 0, "generation_latency_ms": 0.0,
-                "generated_citations": [],
+                "generated_citations": [], "generated_output_accepted": False,
+                "generation_validation_status": "GENERATION_SKIPPED_INVALID_PROVENANCE" if explanation_requested else "NOT_REQUESTED",
                 "decision_latency_ms": 0.0, "cache_reuse_status": "NOT_RUN", "kv_cache_bytes": 0,
                 "backbone_version": MODEL_ID + "@" + MODEL_REVISION,
                 "decision_head_version": DECISION_HEAD_VERSION, "snapshot_id": None,
