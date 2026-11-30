@@ -12,7 +12,9 @@
 - 문장부호가 포함된 검색어를 FTS5 토큰으로 안전하게 정규화한다. FTS 오류뿐 아니라 유효한 검색어인데 결과가 0건인 경우에도 전체 query token을 사용하는 topic-scoped LIKE fallback을 제한적으로 실행한다.
 - 이 fallback은 한글 복합어의 띄어쓰기 차이를 보완한다. 예: query `수열 합성`, evidence `수열합성`. summary 후보의 원문 chunk는 실제 같은 논문 ID에 연결된 것인지 확인한다.
 - 요약 후보와 원문 excerpt의 BM25 원점수는 직접 비교하기 어려워 reciprocal-rank fusion으로 순위를 합친다. Summary는 계속 원문 chunk ID에 연결되고, 결과에는 페이지와 evidence ID가 유지된다.
+- reciprocal-rank score는 UI에서 0.01 단위로 뭉쳐 보이지 않도록 가중 순위점수 범위로 scale한다. 확률 보정이 아니며 confidence/probability로 해석하지 않는다.
 - 회귀 검증: 새 문단 즉시 검색, 수정 후 이전 용어 제거, 삭제 반영, 특수문자 query, 한국어 띄어쓰기 차이, summary-only 원문 연결, summary의 다른 논문 chunk 오연결 차단, topic 간 누출 차단.
+- 두 번째 provider 인스턴스로 재시작한 경우 전체 FTS rebuild가 재실행되지 않는 점과, 그 뒤 새 문단이 trigger를 통해 검색되는 점을 SQL trace regression으로 확인했다.
 
 ### JEV 선택 baseline 및 시뮬레이션 연결
 
@@ -49,7 +51,7 @@
 ## 확인된 검증
 
 - RAG/JEV/Workflow focused suite: **32 passed**, 5 기존 PyMuPDF/SWIG deprecation warnings. 여기에는 한글 띄어쓰기 fallback과 summary→동일 논문 source 검증, JEV acronym 오선택 회귀가 포함된다.
-- 전체 backend: **322 passed**, 5 기존 PyMuPDF/SWIG deprecation warnings (59.52 s).
+- 전체 backend: **323 passed**, 5 기존 PyMuPDF/SWIG deprecation warnings (58.26 s).
 - Frontend production build: 성공, 1,767 modules, Vite chunk-size warning 없음. 프런트엔드 코드는 이번 변경에서 수정하지 않았다.
 - Playwright full E2E: **14 passed** (52.9 s).
 - `.venv/bin/ruff check`는 신규 RAG retrieval provider와 신규 RAG/수열 workflow tests에서 통과. 더 넓게 수정된 legacy module 집합을 함께 검사하면 35 style/structural findings가 남아 있어 repository-wide lint clean은 주장하지 않는다.
@@ -63,4 +65,4 @@
 - `P3-JEV-01`: rule baseline과 safety gate 분리는 `IN_PROGRESS`; 약어 단어경계 오선택과 단계 간 입력 결합을 수정했다. 실제 학습 JEV head는 없다. 결정론적 fixture로 검증했을 뿐 연구 목표 일반화 정확도·속도 향상은 측정하지 않았다.
 - `RUN-025`: 수열 물 상태 node 연결은 `VERIFIED`; 전체 RUN-025는 계속 `IN_PROGRESS`다. 이는 연결된 coating→drying/thermal/stirring 및 hydrothermal 개별 path의 software execution 범위다. coating/stirring/aquatic chemistry/measurement를 공통 변수와 물리 의미로 연결하는 자동 multi-model DAG는 미구현이다.
 - 실제 논문 코퍼스에서 검색 recall/precision, 색인 시간·메모리, 모델의 과학 판단 정확도, 실험 대비 물리 모델 오차는 외부 정답자료와 별도 benchmark가 필요하다.
-- Source commits: `ab25560` (`Improve RAG indexing and hydrothermal workflow`), `abb08a0` (`Harden RAG fallback and JEV goal matching`), and `cbdb85e` (`Keep hydrothermal decision inputs within one step`).
+- Source commits: `ab25560` (`Improve RAG indexing and hydrothermal workflow`), `abb08a0` (`Harden RAG fallback and JEV goal matching`), `cbdb85e` (`Keep hydrothermal decision inputs within one step`), and `c25f904` (`Scale RAG ranking and verify index reuse`).
