@@ -170,3 +170,20 @@ PYTHONPATH=backend backend/.venv/bin/python backend/scripts/benchmark_jev_select
 - Spin coating reference: [polystyrene-on-glass experiment paper](https://revistas.usal.es/cinco/index.php/2255-2863/en/article/download/26038/26543/97895) (CC BY-NC-ND; only cite/use within terms, do not redistribute an extracted table here).
 - PMMA in-situ qXRR during spin coating: [Zenodo raw data and scripts, DOI 10.5281/zenodo.14602443](https://zenodo.org/records/14602443) (record metadata specifies CC BY 4.0); [peer-reviewed IUCr article](https://journals.iucr.org/j/issues/2024/02/00/jo5099/); [supporting information](https://journals.iucr.org/j/issues/2024/02/00/jo5099/jo5099sup1.pdf). The fitted time-series arrays are MLReflect outputs; preserve this as inferred analysis, not direct ground truth.
 - Aqueous equilibrium: [USGS PHREEQC v3](https://www.usgs.gov/software/phreeqc-version-3), [PHREEQC Example 2](https://water.usgs.gov/water-resources/software/PHREEQC/documentation/phreeqc3-html/phreeqc3-64.htm).
+
+
+### RECIPER 재료과학 검색 평가 (2026-11-30)
+
+공식 [RECIPER 저장소](https://github.com/ReaganWu/RECIPER)를 고정 commit `61b25bdf6a675c83ba8246a96971eaec02f84e3c`에서 로컬로 내려받아, 현재 `SQLiteFTSProvider`에 문단, 추출 레시피, 두 경로의 결합을 각각 색인하고 동일한 1,024개 QA의 정답 논문 ID 회수율을 비교했다. 원본은 `data/validation/downloads/` 아래에 두어 Git에서 제외하고, 집계 결과만 저장한다. 재현 명령:
+
+```bash
+PYTHONPATH=backend backend/.venv/bin/python backend/scripts/benchmark_rag_reciper.py
+```
+
+| 검색 스트림 | 색인 chunk | hit@1 / hit@5 / hit@10 | MRR | 색인 생성 | 검색 p50 / p95 |
+|---|---:|---:|---:|---:|---:|
+| 문단 | 12,162 | 75.88% / 90.23% / 93.36% | 0.823 | 0.509 s | 19.844 / 23.071 ms |
+| 레시피 | 544 | 53.81% / 63.38% / 67.19% | 0.584 | 0.039 s | 9.215 / 9.818 ms |
+| 문단 + 레시피 | 12,706 | 81.35% / 93.75% / 95.80% | 0.867 | 0.554 s | 20.697 / 24.490 ms |
+
+통합은 문단 전용보다 hit@5 약 3.5%p, hit@10 약 2.4%p 높았으며 p50은 약 0.9ms 늘었다. 이는 해당 공개 QA에서 레시피 텍스트가 문단과 상보적인 검색 신호였다는 관측이다. 앱에 실험 레시피 자동 추출기가 연결됐거나 검색된 문단이 실제 주장을 뒷받침한다는 검증은 아니므로 운영 기본값 변경은 보류한다. RECIPER 질문은 영어이며 재료과학 전반에 관한 것으로, 정답은 supporting span이 아닌 출처 논문이다. Gemma 답변의 사실성/인용 entailment, JEV 정확도, 한국어 질의 및 실험 인과 관계를 측정하지 않았다. upstream 저장소는 MIT지만 각 원 논문의 재배포 권리는 별도로 확인해야 하며 원본 파일은 저장소에 포함하지 않는다. 원본 commit/hash, 토픽별 결과와 제한은 `backend/reports/rag_reciper_retrieval.json`에 둔다.
