@@ -9,9 +9,10 @@
 - SQLite FTS5 external-content 테이블에는 새 PDF 문단을 자동 반영하는 기본 동작이 없다. 기존 코드는 최초 검색 시점에만 전체 재구축했으며, 그 뒤 같은 서버에서 추가·수정·삭제된 문단은 검색 인덱스에 동기화되지 않았다.
 - EvidenceChunk와 PaperSummary에 insert/update/delete 트리거를 설치해 저장 직후 검색 인덱스를 갱신한다. 기존 데이터는 색인 또는 trigger가 처음 만들어질 때 재구축하고, 정상 재시작에서는 전체 라이브러리를 매번 다시 읽지 않는다.
 - 인덱스 준비 상태를 전역 단일 Boolean에서 SQLAlchemy engine별로 분리했다. 같은 provider를 여러 임시 DB 또는 내장 앱이 공유해 잘못 건너뛰던 초기화를 막는다.
-- 문장부호가 포함된 검색어를 FTS5 토큰으로 안전하게 정규화한다. FTS 오류 시 전체 query token을 사용한 topic-scoped LIKE fallback으로 전환하며, 조용히 첫 단어만 검색하지 않는다.
+- 문장부호가 포함된 검색어를 FTS5 토큰으로 안전하게 정규화한다. FTS 오류뿐 아니라 유효한 검색어인데 결과가 0건인 경우에도 전체 query token을 사용하는 topic-scoped LIKE fallback을 제한적으로 실행한다.
+- 이 fallback은 한글 복합어의 띄어쓰기 차이를 보완한다. 예: query `수열 합성`, evidence `수열합성`. summary 후보의 원문 chunk는 실제 같은 논문 ID에 연결된 것인지 확인한다.
 - 요약 후보와 원문 excerpt의 BM25 원점수는 직접 비교하기 어려워 reciprocal-rank fusion으로 순위를 합친다. Summary는 계속 원문 chunk ID에 연결되고, 결과에는 페이지와 evidence ID가 유지된다.
-- 회귀 검증: 새 문단 즉시 검색, 수정 후 이전 용어 제거, 삭제 반영, 특수문자 query, summary-only 원문 연결, topic 간 누출 차단.
+- 회귀 검증: 새 문단 즉시 검색, 수정 후 이전 용어 제거, 삭제 반영, 특수문자 query, 한국어 띄어쓰기 차이, summary-only 원문 연결, summary의 다른 논문 chunk 오연결 차단, topic 간 누출 차단.
 
 ### JEV 선택 baseline 및 시뮬레이션 연결
 
@@ -20,6 +21,12 @@
 - IAPWS-IF97 pure-water saturation reference를 `ProcessSimulationAdapter`에 연결하고, durable workflow allowlist와 Worker에 등록했다. 명시된 수열 단계에서만 온도와 유지시간을 자동 매핑하고, 변환은 K→°C 및 min→h로 제한한다. 충전율은 optional로 맞췄다.
 - 계산 결과는 SimulationRun으로 저장되며 공정 단계 ID, tool/version, source type, 한계 및 typed absolute saturation-pressure outputs를 포함한다.
 - 값의 의미는 순수 물 포화압 참고다. 반응기 설계압, 실제 용액 압력, 침전/핵생성/나노로드 성장·수율을 예측하지 않는다. 압력 결과는 현재 호환되는 downstream tool이 없어 후속 성장 계산으로 연결하지 않는다.
+
+### JEV acronym false-positive 수정
+
+- 문자열 부분일치로 `tem`을 찾으면 `temperature`나 `system`도 TEM 요청으로 오인할 수 있었다. 이로 인해 의사결정 baseline이 일반 문장을 microscopy 작업으로 분류하고 불필요한 측정 파일을 요청할 수 있다.
+- XRD, AFM, SEM, TEM 약어는 영문 단어 경계에서 검사하고, 자연어 동의어와 한글 키워드는 기존 매칭으로 유지했다.
+- 회귀: hydrothermal temperature 목표의 수열 도구 선택, 일반 `measurement system`의 microscopy 오선택 방지, standalone SEM/TEM 인식. Focused registry/planner/workflow suite: **30 passed**.
 
 ## 변경 파일
 
@@ -35,10 +42,10 @@
 
 ## 확인된 검증
 
-- RAG/JEV/Workflow focused suite: **36 passed**, 5 기존 PyMuPDF/SWIG deprecation warnings. 마지막 RAG 요약 trigger 회귀 보강 후 재실행한 focused subset은 **15 passed**.
-- 전체 backend: **319 passed**, 5 기존 PyMuPDF/SWIG deprecation warnings (56.21 s).
+- RAG/JEV/Workflow focused suite: **32 passed**, 5 기존 PyMuPDF/SWIG deprecation warnings. 여기에는 한글 띄어쓰기 fallback과 summary→동일 논문 source 검증, JEV acronym 오선택 회귀가 포함된다.
+- 전체 backend: **321 passed**, 5 기존 PyMuPDF/SWIG deprecation warnings (58.00 s).
 - Frontend production build: 성공, 1,767 modules, Vite chunk-size warning 없음. 프런트엔드 코드는 이번 변경에서 수정하지 않았다.
-- Playwright full E2E: **14 passed** (52.5 s).
+- Playwright full E2E: **14 passed** (52.9 s).
 - `.venv/bin/ruff check`는 신규 RAG retrieval provider와 신규 RAG/수열 workflow tests에서 통과. 더 넓게 수정된 legacy module 집합을 함께 검사하면 35 style/structural findings가 남아 있어 repository-wide lint clean은 주장하지 않는다.
 - `git diff --check`: 통과.
 
@@ -47,7 +54,7 @@
 - `RAG-003`: 새 문단 insert/update/delete, topic 격리, 검색 페이지·evidence ID 유지 범위에서 `VERIFIED`.
 - `RAG-005`: `NOT_STARTED` 유지. 이번에는 BM25와 summary 순위만 결합했다. 한국어·영어 정답셋, 의미검색, reranker 비교는 아직 없다.
 - `RAG-006`: `IN_PROGRESS` 유지. citation identity와 source type 경계는 존재하지만, 자연어 주장-근거 entailment의 정확도 평가는 미완료다.
-- `P3-JEV-01`: rule baseline과 safety gate 분리는 `IN_PROGRESS`; 실제 학습 JEV head는 없다. 이번 선택 경로도 작은 결정론적 fixture로 검증했을 뿐 연구 목표 일반화 정확도·속도 향상은 측정하지 않았다.
+- `P3-JEV-01`: rule baseline과 safety gate 분리는 `IN_PROGRESS`; 약어 단어경계 오선택은 수정했다. 실제 학습 JEV head는 없다. 결정론적 fixture로 검증했을 뿐 연구 목표 일반화 정확도·속도 향상은 측정하지 않았다.
 - `RUN-025`: 수열 물 상태 node 연결은 `VERIFIED`; 전체 RUN-025는 계속 `IN_PROGRESS`다. 이는 연결된 coating→drying/thermal/stirring 및 hydrothermal 개별 path의 software execution 범위다. coating/stirring/aquatic chemistry/measurement를 공통 변수와 물리 의미로 연결하는 자동 multi-model DAG는 미구현이다.
 - 실제 논문 코퍼스에서 검색 recall/precision, 색인 시간·메모리, 모델의 과학 판단 정확도, 실험 대비 물리 모델 오차는 외부 정답자료와 별도 benchmark가 필요하다.
-- Source commit: `ab25560` (`Improve RAG indexing and hydrothermal workflow`). Roadmap commit reference is recorded in the follow-up documentation commit.
+- Source commits: `ab25560` (`Improve RAG indexing and hydrothermal workflow`) and `abb08a0` (`Harden RAG fallback and JEV goal matching`).
