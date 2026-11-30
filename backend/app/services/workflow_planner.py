@@ -6,7 +6,7 @@ The returned nodes use the existing allowlisted Worker tool IDs.
 from __future__ import annotations
 
 import math
-from app.services.tool_registry import RuleBasedDecisionPolicy, ScientificStateBuilder, goal_contains_acronym
+from app.services.tool_registry import goal_contains_acronym, recommend_tools
 
 
 def _plan_coating_process(inputs: dict, materials: list[dict] | None = None) -> tuple[list[dict], list[str], list[str]]:
@@ -161,12 +161,14 @@ def plan_workflow(*, goal: str, record: dict, analysis_runs: list[dict],
                   database_identifier: str = "phreeqc.dat",
                   process_step_id: int | None = None,
                   approval_confirmed: bool = False) -> dict:
-    state = ScientificStateBuilder.build(record, analysis_runs)
-    recommendation_data = __import__("app.services.tool_registry", fromlist=["recommend_tools"]).recommend_tools(
+    # 추천 API가 이미 만든 동일한 상태와 JEV baseline 결정을 재사용해
+    # 한 번의 계획 요청에서 record 전체를 두 차례 순회하지 않는다.
+    recommendation_data = recommend_tools(
         record, analysis_runs, goal=goal, openfoam_installed=openfoam_installed,
         openfoam_template_available=openfoam_template_available)
+    state = recommendation_data["state"]
     recommendations = recommendation_data["recommendations"]
-    decision = RuleBasedDecisionPolicy().choose(state, recommendations, goal)
+    decision = recommendation_data["decision"]
     selected_id = decision.get("tool_id")
     selected = next((item for item in recommendations if item["tool_id"] == selected_id), None)
     action = _action(decision)

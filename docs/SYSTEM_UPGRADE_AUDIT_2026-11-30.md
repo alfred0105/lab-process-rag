@@ -52,8 +52,9 @@
 ## 확인된 검증
 
 - RAG/JEV/Workflow focused suite: **32 passed**, 5 기존 PyMuPDF/SWIG deprecation warnings. 여기에는 한글 띄어쓰기 fallback과 summary→동일 논문 source 검증, JEV acronym 오선택 회귀가 포함된다.
-- 전체 backend: **324 passed**, 5 기존 PyMuPDF/SWIG deprecation warnings (59.80 s).
+- 전체 backend: **325 passed**, 5 기존 PyMuPDF/SWIG deprecation warnings (56.78 s).
 - 검색 결과 제목 조회를 근거 문단별 `db.get()`에서 선택된 논문 일괄 조회로 변경. 서로 다른 논문 3편의 결과에서도 제목 SELECT가 한 번인지 쿼리 이벤트 테스트로 확인; RAG provider tests **4 passed**.
+- JEV planner가 scientific state builder 및 정책 선택을 중복 수행하던 경로를 추천 응답의 state/decision 재사용으로 변경. 회귀에서 상태 빌더와 정책이 각각 1회 호출됨을 확인하고 planner/registry suite **31 passed**.
 - Frontend production build: 성공, 1,767 modules, Vite chunk-size warning 없음. 프런트엔드 코드는 이번 변경에서 수정하지 않았다.
 - Playwright full E2E: **14 passed** (52.9 s).
 - `.venv/bin/ruff check`는 신규 RAG retrieval provider와 신규 RAG/수열 workflow tests에서 통과. 더 넓게 수정된 legacy module 집합을 함께 검사하면 35 style/structural findings가 남아 있어 repository-wide lint clean은 주장하지 않는다.
@@ -68,4 +69,4 @@
 - `P3-JEV-01`: rule baseline과 safety gate 분리는 `IN_PROGRESS`; 약어 단어경계 오선택과 단계 간 입력 결합을 수정했다. 실제 학습 JEV head는 없다. 결정론적 fixture로 검증했을 뿐 연구 목표 일반화 정확도·속도 향상은 측정하지 않았다.
 - `RUN-025`: 수열 물 상태 node 연결은 `VERIFIED`; 전체 RUN-025는 계속 `IN_PROGRESS`다. 이는 연결된 coating→drying/thermal/stirring 및 hydrothermal 개별 path의 software execution 범위다. coating/stirring/aquatic chemistry/measurement를 공통 변수와 물리 의미로 연결하는 자동 multi-model DAG는 미구현이다.
 - 실제 논문 코퍼스에서 검색 recall/precision, 색인 시간·메모리, 모델의 과학 판단 정확도, 실험 대비 물리 모델 오차는 외부 정답자료와 별도 benchmark가 필요하다.
-- Source commits: `ab25560` (`Improve RAG indexing and hydrothermal workflow`), `abb08a0` (`Harden RAG fallback and JEV goal matching`), `cbdb85e` (`Keep hydrothermal decision inputs within one step`), `c25f904` (`Scale RAG ranking and verify index reuse`), and `8159fc1` (`Batch RAG evidence paper title lookups`).
+- Source commits: `ab25560` (`Improve RAG indexing and hydrothermal workflow`), `abb08a0` (`Harden RAG fallback and JEV goal matching`), `cbdb85e` (`Keep hydrothermal decision inputs within one step`), `c25f904` (`Scale RAG ranking and verify index reuse`), and `8159fc1` (`Batch RAG evidence paper title lookups`). JEV snapshot reuse is recorded in the following commit.

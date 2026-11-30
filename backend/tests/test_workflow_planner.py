@@ -1,3 +1,6 @@
+from unittest.mock import patch
+
+from app.services.tool_registry import RuleBasedDecisionPolicy, ScientificStateBuilder
 from app.services.workflow_planner import plan_workflow
 
 
@@ -11,6 +14,20 @@ def test_goal_without_measurement_requests_original_data_without_fake_execution(
     assert not plan["executable"]
     assert "XRD 원본 회절 파일" in plan["missing_inputs"]
     assert plan["nodes"] == []
+
+
+def test_planner_reuses_one_scientific_state_and_decision_build():
+    original_choose = RuleBasedDecisionPolicy.choose
+    with patch("app.services.tool_registry.ScientificStateBuilder.build",
+               wraps=ScientificStateBuilder.build) as build_state, \
+         patch.object(RuleBasedDecisionPolicy, "choose", autospec=True,
+                      side_effect=original_choose) as choose:
+        plan = plan_workflow(goal="XRD 회절 피크 분석", record=_record(), analysis_runs=[])
+
+    assert build_state.call_count == 1
+    assert choose.call_count == 1
+    assert plan["scientific_state"]["experiment_id"] == 7
+    assert plan["action"] == "REQUEST_DATA"
 
 
 def test_pending_xrd_file_generates_existing_worker_dag():
