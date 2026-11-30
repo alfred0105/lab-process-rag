@@ -33,6 +33,19 @@ def test_jev_style_policy_selects_hydrothermal_water_reference_from_recorded_inp
     assert result["decision"]["action"]=="RUN_SIMULATION"
 
 
+def test_jev_does_not_combine_temperature_and_time_from_different_process_steps():
+    record={"id":5,"topic_id":4,"demo":False,"status":"success","steps":[
+        {"name":"Hydrothermal growth","order_index":1,"variables":[{"name":"Temperature","value":"150","unit":"°C"}]},
+        {"name":"Hydrothermal post-growth hold","order_index":2,"variables":[{"name":"Hold time","value":"90","unit":"min"}]}],
+        "materials":[],"results":[]}
+    result=recommend_tools(record,[],goal="hydrothermal temperature and hold-time pressure reference")
+    hydrothermal=next(item for item in result["recommendations"] if item["tool_id"]=="hydrothermal.water_state.v1")
+    assert hydrothermal["readiness"]=="MISSING_INPUT"
+    assert "same hydrothermal process step" in hydrothermal["missing_inputs"][-1]
+    assert result["decision"]["action"]=="REQUEST_DATA"
+    assert result["decision"]["tool_id"] is None
+
+
 def test_jev_acronym_matching_does_not_treat_temperature_or_system_as_tem():
     record={"id":3,"topic_id":4,"demo":False,"status":"success","steps":[],"materials":[],"results":[]}
     result=recommend_tools(record,[],goal="hydrothermal temperature reference")

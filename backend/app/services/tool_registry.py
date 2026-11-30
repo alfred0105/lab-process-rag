@@ -293,25 +293,36 @@ def recommend_tools(record: dict, analysis_runs: list[dict], *, goal: str = "", 
             done=any(run.get("analysis_status")=="completed" for run in runs)
             item.update(readiness="ALREADY_ANALYZED" if done else "MISSING_INPUT",missing_inputs=[] if found else ["SEM/TEM image and calibrated pixel size"],reason="Microscopy analysis is already recorded." if done else "Image analysis runs when a scale-calibrated measurement is uploaded.")
         elif tool["tool_id"] == "hydrothermal.water_state.v1":
-            temperature = []
-            hold_time = []
+            hydrothermal_steps: dict[object, dict[str, bool]] = {}
             for value in conditions:
+                step_name = str(value.get("step_name", "")).casefold()
+                if not any(token in step_name for token in ("hydrothermal", "autoclave", "solvothermal", "수열", "오토클레이브")):
+                    continue
+                step_key = value.get("step_order") if value.get("step_order") is not None else step_name
+                step_inputs = hydrothermal_steps.setdefault(step_key, {"temperature": False, "hold_time": False})
                 name = str(value.get("name", "")).casefold()
                 unit = str(value.get("unit") or "").casefold().replace("°", "deg")
                 numeric = _number_with_unit(value.get("value"), unit)
                 if numeric is None:
                     continue
                 if any(token in name for token in ("temperature", "temp", "온도")) and unit in {"degc", "c", "degcelsius", "k", "degk", "kelvin"}:
-                    temperature.append(numeric - 273.15 if unit in {"k", "degk", "kelvin"} else numeric)
+                    temperature_c = numeric - 273.15 if unit in {"k", "degk", "kelvin"} else numeric
+                    step_inputs["temperature"] = step_inputs["temperature"] or 0 <= temperature_c <= 350
                 if any(token in name for token in ("hold time", "duration", "growth_time", "유지 시간", "유지시간")) and unit in {"h", "hr", "hour", "hours", "min", "minute", "minutes"}:
-                    hold_time.append(numeric / 60 if unit in {"min", "minute", "minutes"} else numeric)
+                    hold_time_h = numeric / 60 if unit in {"min", "minute", "minutes"} else numeric
+                    step_inputs["hold_time"] = step_inputs["hold_time"] or 0 < hold_time_h <= 1000
+            ready = any(inputs["temperature"] and inputs["hold_time"] for inputs in hydrothermal_steps.values())
             missing = []
-            if not temperature:
+            any_temperature = any(inputs["temperature"] for inputs in hydrothermal_steps.values())
+            any_hold_time = any(inputs["hold_time"] for inputs in hydrothermal_steps.values())
+            if not hydrothermal_steps or not any_temperature:
                 missing.append("hydrothermal temperature with °C or K unit")
-            if not hold_time:
+            if not hydrothermal_steps or not any_hold_time:
                 missing.append("hydrothermal hold time with h or min unit")
-            item.update(readiness="READY" if not missing else "MISSING_INPUT", missing_inputs=missing,
-                reason="Temperature and hold time are recorded; output is a pure-water saturation reference only." if not missing else "Hydrothermal water-state inputs are incomplete.")
+            if any_temperature and any_hold_time and not ready:
+                missing.append("temperature and hold time must be recorded in the same hydrothermal process step")
+            item.update(readiness="READY" if ready else "MISSING_INPUT", missing_inputs=missing,
+                reason="Temperature and hold time are recorded in one hydrothermal step; output is a pure-water saturation reference only." if ready else "Hydrothermal water-state inputs are incomplete or split across process steps.")
         elif tool["tool_id"].startswith("phreeqc."):
             base_missing=[]
             pH=[v for v in conditions if "ph"==str(v.get("name","")).casefold().replace("_"," ") and _number_with_unit(v.get("value"),v.get("unit")) is not None and str(v.get("unit") or "pH").casefold() in {"ph",""}]
