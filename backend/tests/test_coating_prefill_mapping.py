@@ -131,6 +131,9 @@ def test_coating_mapper_uses_bounded_output_and_keeps_sources_in_server_record(m
     assert "so leave missing_inputs empty" in captured["messages"][0]["content"]
     assert "Return compact JSON with keys bindings" in captured["messages"][0]["content"]
     assert all("value" not in binding for binding in json.loads(json_text)["bindings"])
+    encoded_record = captured["messages"][1]["content"]
+    assert json.loads(encoded_record)["materials"]
+    assert encoded_record == json.dumps(json.loads(encoded_record), ensure_ascii=False, separators=(",", ":"))
 
 
 def test_coating_mapper_rejects_a_truncated_model_response(monkeypatch):

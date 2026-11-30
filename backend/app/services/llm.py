@@ -240,7 +240,7 @@ class OllamaProvider(LLMProvider):
             "model": self.settings.ollama_model,
             "messages": [
                 {"role": "system", "content": COATING_PREFILL_INSTRUCTION},
-                {"role": "user", "content": json.dumps(record, ensure_ascii=False)},
+                {"role": "user", "content": json.dumps(record, ensure_ascii=False, separators=(",", ":"))},
             ],
             "stream": False,
             "think": False,
@@ -266,7 +266,7 @@ class OllamaProvider(LLMProvider):
         excerpts = [{"evidence_id": item["evidence_id"], "page": item["page"], "section": item.get("section"), "text": item["text"][:1200]} for item in evidence_context]
         payload = {"model": self.settings.ollama_model, "messages": [
             {"role": "system", "content": PAPER_STRUCTURED_INSTRUCTION},
-            {"role": "user", "content": json.dumps({"title": paper_title, "excerpts": excerpts}, ensure_ascii=False)},
+            {"role": "user", "content": json.dumps({"title": paper_title, "excerpts": excerpts}, ensure_ascii=False, separators=(",", ":"))},
         ], "stream": False, "think": False, "keep_alive": self.settings.keep_alive,
             "options": {"num_ctx": self.settings.context_tokens, "num_predict": max(2048, self.settings.output_tokens)}}
         try:
@@ -298,6 +298,7 @@ class OllamaProvider(LLMProvider):
                         "allow_general_knowledge": allow_general_knowledge,
                     },
                     ensure_ascii=False,
+                    separators=(",", ":"),
                 ),
             },
         ]
@@ -349,7 +350,7 @@ class OllamaProvider(LLMProvider):
             "model": self.settings.ollama_model,
             "messages": [
                 {"role": "system", "content": PAPER_SUMMARY_INSTRUCTION},
-                {"role": "user", "content": json.dumps({"title": paper_title, "excerpts": bounded}, ensure_ascii=False)},
+                {"role": "user", "content": json.dumps({"title": paper_title, "excerpts": bounded}, ensure_ascii=False, separators=(",", ":"))},
             ],
             "stream": False,
             "think": False,
@@ -377,7 +378,7 @@ class OllamaProvider(LLMProvider):
             "model": self.settings.ollama_model,
             "messages": [
                 {"role": "system", "content": instruction},
-                {"role": "user", "content": json.dumps(analysis_result, ensure_ascii=False)},
+                {"role": "user", "content": json.dumps(analysis_result, ensure_ascii=False, separators=(",", ":"))},
             ],
             "stream": False,
             "think": False,
