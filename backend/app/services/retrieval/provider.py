@@ -87,7 +87,9 @@ class SQLiteFTSProvider(RetrievalProvider):
 
     @staticmethod
     def _rrf(rank: int, *, weight: float) -> float:
-        return weight / (60 + rank)
+        # 상수 61로 scale해 순위는 보존하면서 UI에서 0.01 단위로만 보이지 않게 한다.
+        # 이 값은 relevance probability가 아니라 두 ranked list의 가중 결합점수다.
+        return weight * 61 / (60 + rank)
 
     def search(self, db: Session, query: str, limit: int = 10, topic_id: int | None = None):
         self.ensure_index(db)

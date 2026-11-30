@@ -1,4 +1,4 @@
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 
 from app.db.database import Base
@@ -27,7 +27,7 @@ def test_fts_tracks_new_updated_and_deleted_paper_excerpts():
         results = provider.search(session, '"viscosity" (screening)')
         assert [item["evidence_id"] for item in results] == [chunk.id]
         assert results[0]["page"] == 3
-        assert results[0]["relevance_score"] > 0
+        assert 0.7 <= results[0]["relevance_score"] <= 1.15
 
         chunk.text = "The sample was stored at room temperature."
         session.commit()
@@ -44,6 +44,42 @@ def test_fts_tracks_new_updated_and_deleted_paper_excerpts():
         spaced_query = provider.search(session, "수열 합성", topic_id=topic.id)
         assert [item["evidence_id"] for item in spaced_query] == [korean.id]
         assert spaced_query[0]["retrieved_via"] == "portable full text"
+    finally:
+        session.close()
+        Base.metadata.drop_all(engine)
+        engine.dispose()
+
+
+def test_restarted_provider_reuses_fts_index_instead_of_rebuilding(tmp_path):
+    engine = create_engine(f"sqlite:///{tmp_path / 'reusable-fts.db'}")
+    Base.metadata.create_all(engine)
+    session = sessionmaker(bind=engine)()
+    SQLiteFTSProvider().ensure_index(session)
+    observed_sql = []
+
+    @event.listens_for(engine, "before_cursor_execute")
+    def record_query(_conn, _cursor, statement, _parameters, _context, _executemany):
+        observed_sql.append(statement.casefold())
+
+    try:
+        restarted_provider = SQLiteFTSProvider()
+        restarted_provider.ensure_index(session)
+        assert not any("rebuild" in statement for statement in observed_sql)
+
+        topic = ResearchTopic(name="restarted-provider-index")
+        session.add(topic)
+        session.flush()
+        paper = Paper(title="Live update", filename="live.pdf", topic_id=topic.id)
+        session.add(paper)
+        session.flush()
+        chunk = EvidenceChunk(paper_id=paper.id, page=1, section="Results",
+                             text="A newly uploaded catalyst phase result.", chunk_index=0)
+        session.add(chunk)
+        session.commit()
+
+        results = restarted_provider.search(session, "catalyst phase")
+        assert [item["evidence_id"] for item in results] == [chunk.id]
+        assert not any("values('rebuild')" in statement for statement in observed_sql)
     finally:
         session.close()
         Base.metadata.drop_all(engine)
