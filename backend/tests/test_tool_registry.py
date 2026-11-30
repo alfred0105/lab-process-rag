@@ -26,11 +26,27 @@ def test_jev_style_policy_selects_hydrothermal_water_reference_from_recorded_inp
         {"name":"Hydrothermal growth","order_index":1,"variables":[
             {"name":"Temperature","value":"150","unit":"°C"},
             {"name":"Hold time","value":"90","unit":"min"}]}],"materials":[],"results":[]}
-    result=recommend_tools(record,[],goal="hydrothermal pressure reference")
+    result=recommend_tools(record,[],goal="hydrothermal temperature and hold-time pressure reference")
     selected=next(item for item in result["recommendations"] if item["tool_id"]=="hydrothermal.water_state.v1")
     assert selected["readiness"]=="READY"
     assert result["decision"]["tool_id"]=="hydrothermal.water_state.v1"
     assert result["decision"]["action"]=="RUN_SIMULATION"
+
+
+def test_jev_acronym_matching_does_not_treat_temperature_or_system_as_tem():
+    record={"id":3,"topic_id":4,"demo":False,"status":"success","steps":[],"materials":[],"results":[]}
+    result=recommend_tools(record,[],goal="hydrothermal temperature reference")
+    assert result["decision"]["action"]=="REQUEST_DATA"
+    generic=recommend_tools(record,[],goal="measurement system overview")
+    assert generic["decision"]["action"]=="ABSTAIN"
+    assert generic["decision"]["tool_id"] is None
+
+
+def test_jev_still_matches_standalone_sem_and_tem_acronyms():
+    record={"id":4,"topic_id":4,"demo":False,"status":"success","steps":[],"materials":[],"results":[]}
+    for goal in ("SEM image", "TEM image"):
+        result=recommend_tools(record,[],goal=goal)
+        assert result["decision"]["action"]=="REQUEST_DATA"
 
 
 def test_hydrothermal_tool_does_not_require_optional_fill_fraction():

@@ -12,6 +12,11 @@ from app.services.simulation.readiness import assess_simulation_inputs
 Readiness = Literal["READY", "ALREADY_ANALYZED", "REANALYSIS_REQUIRED", "MISSING_INPUT", "UNSUPPORTED", "UNAVAILABLE", "REQUIRES_REVIEW", "ABSTAIN"]
 
 
+def goal_contains_acronym(goal: str, acronym: str) -> bool:
+    """영문 장비 약어는 단어 경계에서만 읽어 일반 단어 오인을 막는다."""
+    return re.search(rf"(?<![a-z0-9]){re.escape(acronym)}(?![a-z0-9])", goal, re.IGNORECASE) is not None
+
+
 @dataclass(frozen=True)
 class ToolDefinition:
     tool_id: str
@@ -94,9 +99,9 @@ class RuleBasedDecisionPolicy:
         goal_text=goal.casefold()
         if any(x in goal_text for x in ("quality","validat","missing","검증","누락","단위","빠진 값","빠진 입력")):
             return {"action":"RUN_DATA_VALIDATION","tool_id":"experiment.data_quality.v1","reason":"The requested goal is record and unit validation.","confidence":"rule_match"}
-        targets=("xrd" if any(x in goal_text for x in ("xrd","diffraction","회절","결정상")) else
-                 "afm" if any(x in goal_text for x in ("afm","roughness","거칠기","표면")) else
-                 "microscopy" if any(x in goal_text for x in ("sem","tem","microscopy","현미경","입자")) else
+        targets=("xrd" if goal_contains_acronym(goal_text,"xrd") or any(x in goal_text for x in ("diffraction","회절","결정상")) else
+                 "afm" if goal_contains_acronym(goal_text,"afm") or any(x in goal_text for x in ("roughness","거칠기","표면")) else
+                 "microscopy" if goal_contains_acronym(goal_text,"sem") or goal_contains_acronym(goal_text,"tem") or any(x in goal_text for x in ("microscopy","현미경","입자")) else
                  "phreeqc" if any(x in goal_text for x in ("phreeqc","speciation","equilibrium","수용액","화학종","포화")) else
                  "hydrothermal" if any(x in goal_text for x in ("hydrothermal","autoclave","solvothermal","수열","오토클레이브")) else
                  "mixing.magnetic_stir_bar" if any(x in goal_text for x in ("stir bar","magnetic stirring","교반","마그네틱 바")) else

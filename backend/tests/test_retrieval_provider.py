@@ -36,6 +36,14 @@ def test_fts_tracks_new_updated_and_deleted_paper_excerpts():
         session.delete(chunk)
         session.commit()
         assert provider.search(session, "room temperature") == []
+
+        korean = EvidenceChunk(paper_id=paper.id, page=4, section="Methods",
+                               text="수열합성 용액에서 화학종 분포를 기록했다.", chunk_index=1)
+        session.add(korean)
+        session.commit()
+        spaced_query = provider.search(session, "수열 합성", topic_id=topic.id)
+        assert [item["evidence_id"] for item in spaced_query] == [korean.id]
+        assert spaced_query[0]["retrieved_via"] == "portable full text"
     finally:
         session.close()
         Base.metadata.drop_all(engine)
@@ -64,7 +72,7 @@ def test_retrieval_is_topic_scoped_and_summary_only_hits_resolve_to_source_chunk
         session.flush()
         assert provider.search(session, "viscosity screening", topic_id=first.id) == []
         summary = PaperSummary(paper_id=paper_a.id, summary="viscosity screening context",
-                               topics=["coating"], source_chunk_ids=[source.id])
+                               topics=["coating"], source_chunk_ids=[source.id, other.id])
         session.add(summary)
         session.commit()
 
@@ -73,6 +81,9 @@ def test_retrieval_is_topic_scoped_and_summary_only_hits_resolve_to_source_chunk
         assert other.id not in [item["evidence_id"] for item in results]
         assert any(item["retrieved_via"] == "paper summary" for item in results)
         assert provider.search(session, "viscosity screening", topic_id=second.id) == []
+        unscoped = provider.search(session, "viscosity screening")
+        assert source.id in [item["evidence_id"] for item in unscoped]
+        assert other.id not in [item["evidence_id"] for item in unscoped]
 
         summary.summary = "roughness analysis context"
         session.commit()

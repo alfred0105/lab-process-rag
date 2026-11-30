@@ -125,50 +125,87 @@ class SQLiteFTSProvider(RetrievalProvider):
                 for rank, row in enumerate(rows, start=1):
                     fused[row.rowid] = fused.get(row.rowid, 0.0) + self._rrf(rank, weight=weight)
             summaries = []
+            via_summary_ids: set[int] = set()
             if summary_rows:
                 summary_ids = [row.rowid for row in summary_rows]
                 summary_query = db.query(PaperSummary).filter(PaperSummary.id.in_(summary_ids))
                 if topic_id is not None:
                     summary_query = summary_query.join(Paper).filter(Paper.topic_id == topic_id)
                 summaries = summary_query.all()
-                linked_ids = list(dict.fromkeys(
-                    chunk_id for summary in summaries for chunk_id in summary.source_chunk_ids
-                ))
+                # 요약의 출처 ID가 같은 논문에 속하는지 다시 확인해,
+                # 잘못된 summary link가 다른 문단을 근거로 끌어오지 못하게 한다.
+                source_papers = {chunk_id: summary.paper_id for summary in summaries
+                                 for chunk_id in summary.source_chunk_ids}
+                linked_ids = list(source_papers)
                 if linked_ids:
                     linked_query = db.query(EvidenceChunk).join(Paper).filter(EvidenceChunk.id.in_(linked_ids))
                     if topic_id is not None:
                         linked_query = linked_query.filter(Paper.topic_id == topic_id)
-                    for rank, chunk in enumerate(linked_query.order_by(EvidenceChunk.id).all(), start=1):
+                    linked_chunks = [chunk for chunk in linked_query.all()
+                                     if source_papers.get(chunk.id) == chunk.paper_id]
+                    via_summary_ids = {chunk.id for chunk in linked_chunks}
+                    for rank, chunk in enumerate(sorted(linked_chunks, key=lambda item: item.id), start=1):
                         fused[chunk.id] = fused.get(chunk.id, 0.0) + self._rrf(rank, weight=0.15)
 
             if not fused:
-                return []
+                return self._like_search(db, terms, limit, topic_id)
             ids = sorted(fused, key=lambda item: (-fused[item], item))
             chunk_query = db.query(EvidenceChunk).filter(EvidenceChunk.id.in_(ids))
             if topic_id is not None:
                 chunk_query = chunk_query.join(Paper).filter(Paper.topic_id == topic_id)
             by_id = {chunk.id: chunk for chunk in chunk_query.all()}
-            via_summary = {chunk_id for summary in summaries if summary_rows for chunk_id in summary.source_chunk_ids}
             return [self._format(db, by_id[item], fused[item],
-                                 "hybrid summary + full text" if item in via_summary and item in {r.rowid for r in full_rows}
-                                 else "paper summary" if item in via_summary else "full text")
+                                 "hybrid summary + full text" if item in via_summary_ids and item in {r.rowid for r in full_rows}
+                                 else "paper summary" if item in via_summary_ids else "full text")
                     for item in ids if item in by_id][:limit]
         except SQLAlchemyError:
             db.rollback()
             logger.warning("FTS query failed; using all query terms in the portable LIKE fallback.", exc_info=True)
-            from sqlalchemy import or_
-            filters = [EvidenceChunk.text.ilike(f"%{term}%") for term in terms]
-            chunk_query = db.query(EvidenceChunk).join(Paper).filter(or_(*filters))
+            return self._like_search(db, terms, limit, topic_id)
+
+    def _like_search(self, db: Session, terms: list[str], limit: int, topic_id: int | None):
+        """띄어쓰기·형태 차이로 FTS가 0건일 때만 원문/요약 보조검색을 한다."""
+        from sqlalchemy import String, cast, or_
+
+        text_filters = [EvidenceChunk.text.ilike(f"%{term}%") for term in terms]
+        chunk_query = db.query(EvidenceChunk).join(Paper).filter(or_(*text_filters))
+        if topic_id is not None:
+            chunk_query = chunk_query.filter(Paper.topic_id == topic_id)
+        scored: dict[int, tuple[EvidenceChunk, float, bool]] = {}
+        for chunk in chunk_query.limit(1000).all():
+            text_value = chunk.text.casefold()
+            hits = sum(term.casefold() in text_value for term in terms)
+            if hits:
+                scored[chunk.id] = (chunk, hits / len(terms), False)
+
+        summary_filters = [PaperSummary.summary.ilike(f"%{term}%") for term in terms]
+        summary_filters.append(cast(PaperSummary.topics, String).ilike(f"%{terms[0]}%"))
+        summary_query = db.query(PaperSummary).join(Paper).filter(or_(*summary_filters))
+        if topic_id is not None:
+            summary_query = summary_query.filter(Paper.topic_id == topic_id)
+        summaries = summary_query.limit(100).all()
+        source_papers = {chunk_id: summary.paper_id for summary in summaries
+                         for chunk_id in summary.source_chunk_ids}
+        summary_by_paper = {summary.paper_id: (summary.summary + " " + " ".join(map(str, summary.topics or []))).casefold()
+                            for summary in summaries}
+        linked_ids = list(source_papers)
+        if linked_ids:
+            linked_query = db.query(EvidenceChunk).join(Paper).filter(EvidenceChunk.id.in_(linked_ids))
             if topic_id is not None:
-                chunk_query = chunk_query.filter(Paper.topic_id == topic_id)
-            matches = []
-            for chunk in chunk_query.limit(1000).all():
-                text_value = chunk.text.casefold()
-                hit_count = sum(term.casefold() in text_value for term in terms)
-                if hit_count:
-                    matches.append((hit_count / len(terms), chunk))
-            matches.sort(key=lambda item: (-item[0], item[1].id))
-            return [self._format(db, chunk, score, "portable full text") for score, chunk in matches[:limit]]
+                linked_query = linked_query.filter(Paper.topic_id == topic_id)
+            for chunk in linked_query.limit(1000).all():
+                if source_papers.get(chunk.id) != chunk.paper_id:
+                    continue
+                summary_text = summary_by_paper.get(chunk.paper_id, "")
+                hits = sum(term.casefold() in summary_text for term in terms)
+                score = 0.75 * hits / len(terms)
+                previous = scored.get(chunk.id)
+                scored[chunk.id] = (chunk, max(score, previous[1] if previous else 0.0), True)
+
+        ranked = sorted(scored.values(), key=lambda item: (-item[1], item[0].id))[:limit]
+        return [self._format(db, chunk, score, "portable summary + full text" if from_summary
+                             else "portable full text")
+                for chunk, score, from_summary in ranked]
 
     @staticmethod
     def _format(db: Session, chunk: EvidenceChunk, score: float, retrieved_via: str = "full text"):

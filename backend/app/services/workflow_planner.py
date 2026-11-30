@@ -6,7 +6,7 @@ The returned nodes use the existing allowlisted Worker tool IDs.
 from __future__ import annotations
 
 import math
-from app.services.tool_registry import RuleBasedDecisionPolicy, ScientificStateBuilder
+from app.services.tool_registry import RuleBasedDecisionPolicy, ScientificStateBuilder, goal_contains_acronym
 
 
 def _plan_coating_process(inputs: dict, materials: list[dict] | None = None) -> tuple[list[dict], list[str], list[str]]:
@@ -254,9 +254,9 @@ def plan_workflow(*, goal: str, record: dict, analysis_runs: list[dict],
                 action="RUN_SIMULATION"
                 executable=True
                 reasons=["IAPWS-IF97 순수 물 포화압 참고 계산을 공정 단계에 연결합니다. 이는 반응기 설계압력이나 성장 결과 예측이 아닙니다."]
-    requested_modality = ("xrd" if any(term in goal_text for term in ("xrd", "diffraction", "회절", "결정상")) else
-                          "afm" if any(term in goal_text for term in ("afm", "roughness", "거칠기")) else
-                          "microscopy" if any(term in goal_text for term in ("sem", "tem", "microscopy", "현미경", "입자")) else None)
+    requested_modality = ("xrd" if goal_contains_acronym(goal_text, "xrd") or any(term in goal_text for term in ("diffraction", "회절", "결정상")) else
+                          "afm" if goal_contains_acronym(goal_text, "afm") or any(term in goal_text for term in ("roughness", "거칠기")) else
+                          "microscopy" if goal_contains_acronym(goal_text, "sem") or goal_contains_acronym(goal_text, "tem") or any(term in goal_text for term in ("microscopy", "현미경", "입자")) else None)
     # MISSING_INPUT is expected for an uploaded-but-pending source. Resolve its
     # allowlisted tool from the goal so the planner can build a gated DAG.
     if action != "GENERATE_EXPLANATION" and requested_modality and action in {"REQUEST_DATA", "ABSTAIN"}:
