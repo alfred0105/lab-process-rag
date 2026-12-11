@@ -403,6 +403,8 @@ class SharedTransformerBackbone:
         position_embeddings = core.rotary_emb(input_embeds, position_ids)
         hidden = input_embeds
         snapshots: dict[int, Any] = {}
+        # 생성용 KV 캐시는 모든 층이 필요하지만, 분류용 특징 추출은 마지막 요청 층에서 끝난다.
+        stop_layer = self.layer_count if use_cache else max(capture_layers)
         for layer_index, layer in enumerate(core.layers, start=1):
             hidden = layer(
                 hidden, attention_mask=mask, position_ids=position_ids, cache=past,
@@ -410,8 +412,10 @@ class SharedTransformerBackbone:
             )
             if layer_index in capture_layers:
                 snapshots[layer_index] = core.norm(hidden[:, -1, :])
+            if layer_index == stop_layer:
+                break
         return {"hidden_by_layer": snapshots, "past_key_values": past if use_cache else None,
-                "executed_layers": self.layer_count, "token_count": int(input_ids.shape[1])}
+                "executed_layers": stop_layer, "token_count": int(input_ids.shape[1])}
 
     def early_hidden(self, input_ids, attention_mask, *, decision_heads, gates, input_valid: bool, ood_thresholds,
                      allow_early_exit: bool = True, exit_router=None):

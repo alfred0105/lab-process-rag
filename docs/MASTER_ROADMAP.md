@@ -753,6 +753,14 @@ Evidence and exact measurements: [`PHASE6_EARLY_EXIT_RESEARCH.md`](PHASE6_EARLY_
 | RUN-044 | 코팅과 수열 목표가 같은 요청에 있을 때 실행 가능한 공정 노드와 누락 입력 보존 | P0/SIM | VERIFIED (API·Worker 회귀) | `workflow_planner.py`, `test_workflow_planner.py`, `test_hydrothermal_workflow.py` | 코팅→건조→열처리→수열 참고 계산의 실행과 저장을 임시 DB에서 확인. 수열 입력이 없을 때도 완료 가능한 코팅 노드는 보존 | 이 변경 | 수열 단계의 순서 연결을 검증했다. 열처리 출력이 수열 성장·수율 입력으로 이어지는 물리 모델은 별도 |
 | RUN-045 | 로컬 Ollama 모델 상주 기본값과 선택 점수 오류 처리 개선 | P0/JEV | VERIFIED (요청 계약과 오류 처리) | `llm.py`, `test_llm_response_recovery.py`, `benchmark_gemma_experiment_selection.py` | 기본 요청에 `keep_alive: 0` 적용 및 명시 설정 유지. 비유한 값과 잘못된 후보 점수는 선택 보류. 일반 백엔드 회귀 기본 환경에서 로컬 AI 비활성화. 배터리 평가 스크립트는 지정 라벨만 유효로 집계 | 이 변경 | 실제 모델의 실행 중 peak RAM과 재로드 지연은 미측정. 12B JEV 전환과 외부 평가 결과는 RUN-043 및 RUN-005에서 추적 |
 
+| RUN-046 | JEV의 실제 판단 지연과 요청된 특징 추출 깊이 확인 | P6/P1 | VERIFIED (로컬 Qwen MPS 및 규칙 경로) | `phase6_hybrid.py`, `tool_registry.py`, `backend/reports/jev_selector_latency.json` | 문헌 조건 125건, 5,000회 규칙 선택 p50 0.1098→0.1080 ms, p95 0.1214→0.1186 ms, 행동 집계 동일. 실제 Qwen 샌드박스 판단 32건 p50/p95 89.12/91.40 ms, 28층 실행 및 생성 토큰 0. 70토큰 특징 추출 32회씩 교차 측정, 7층 p50/p95 7.45/8.66 ms, 28층 27.46/28.88 ms, 양쪽의 7층 특징 일치 | 이 변경 | DB/HTTP, 정책 정확도, Gemma 4 및 연구 모드 동적 종료 성능은 별도 |
+
+### RUN-046 알고리즘 검토 (2026-12-11)
+
+- [PABEE](https://arxiv.org/abs/2006.04152)는 중간 분류기들의 예측 일치로 조기 종료한다. 실험실 판단의 안전 기준으로 사용하려면 Gemma용 분류기와 독립 라벨에서 오판율을 확인해야 한다.
+- [CALM](https://arxiv.org/abs/2207.07061)은 토큰별 실행 깊이를 조절한다. 현재 JEV의 선택은 문장 생성 없이 끝나므로 평가 기준은 초당 토큰 수보다 전체 판단 지연과 보류율이다.
+- [LayerSkip](https://arxiv.org/abs/2404.16710)은 레이어 드롭과 조기 종료 손실로 학습한 모델을 사용한다. 이번 변경은 요청 깊이까지만 실행하는 추론 코드 수정이며 기존 가중치와 연구 게이트를 유지한다. 생성용 KV 캐시를 요청할 때는 전체 층을 실행한다.
+
 
 ## 지속 개선 목표 (2026-11-29)
 

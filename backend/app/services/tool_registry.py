@@ -273,6 +273,7 @@ def recommend_tools(record: dict, analysis_runs: list[dict], *, goal: str = "", 
     modalities=set(state["available_modalities"])
     conditions=state["conditions"]
     output=[]
+    phreeqc_missing = None
     for tool in registry.list():
         item={**tool,"readiness":"UNAVAILABLE","missing_inputs":[],"reason":"Tool is not available for this record."}
         if tool["tool_id"]=="experiment.data_quality.v1":
@@ -324,15 +325,17 @@ def recommend_tools(record: dict, analysis_runs: list[dict], *, goal: str = "", 
             item.update(readiness="READY" if ready else "MISSING_INPUT", missing_inputs=missing,
                 reason="Temperature and hold time are recorded in one hydrothermal step; output is a pure-water saturation reference only." if ready else "Hydrothermal water-state inputs are incomplete or split across process steps.")
         elif tool["tool_id"].startswith("phreeqc."):
-            base_missing=[]
-            pH=[v for v in conditions if "ph"==str(v.get("name","")).casefold().replace("_"," ") and _number_with_unit(v.get("value"),v.get("unit")) is not None and str(v.get("unit") or "pH").casefold() in {"ph",""}]
-            temp=[v for v in conditions if "temp" in str(v.get("name","")).casefold() and _number_with_unit(v.get("value"),v.get("unit")) is not None and str(v.get("unit") or "").casefold() in {"°c","c","degc","k","°k"}]
-            totals=[v for v in conditions if str(v.get("unit") or "").casefold() in {"mol/kgw","mol/kg","molal","mol/l","mmol/l"} and _number_with_unit(v.get("value"),v.get("unit")) is not None and any(element.casefold() in str(v.get("name","")).casefold() for element in ("zn","ca","mg","na","k","cl","si","al","fe","cu","c","s"))]
-            if not pH: base_missing.append("measured pH with pH unit")
-            if not temp: base_missing.append("temperature with °C or K unit")
-            if not totals: base_missing.append("identified dissolved-element totals with concentration units")
-            item.update(readiness="MISSING_INPUT" if base_missing else "REQUIRES_REVIEW",missing_inputs=base_missing,
-                reason="Required solution inputs with valid values and units are not all recorded." if base_missing else "Electroneutrality, species mapping, selected phases, and database compatibility require explicit review.")
+            # 평형과 sweep은 같은 준비 조건을 검사하므로 한 요청 안에서 결과를 재사용한다.
+            if phreeqc_missing is None:
+                phreeqc_missing=[]
+                pH=[v for v in conditions if "ph"==str(v.get("name","")).casefold().replace("_"," ") and _number_with_unit(v.get("value"),v.get("unit")) is not None and str(v.get("unit") or "pH").casefold() in {"ph",""}]
+                temp=[v for v in conditions if "temp" in str(v.get("name","")).casefold() and _number_with_unit(v.get("value"),v.get("unit")) is not None and str(v.get("unit") or "").casefold() in {"°c","c","degc","k","°k"}]
+                totals=[v for v in conditions if str(v.get("unit") or "").casefold() in {"mol/kgw","mol/kg","molal","mol/l","mmol/l"} and _number_with_unit(v.get("value"),v.get("unit")) is not None and any(element.casefold() in str(v.get("name","")).casefold() for element in ("zn","ca","mg","na","k","cl","si","al","fe","cu","c","s"))]
+                if not pH: phreeqc_missing.append("measured pH with pH unit")
+                if not temp: phreeqc_missing.append("temperature with °C or K unit")
+                if not totals: phreeqc_missing.append("identified dissolved-element totals with concentration units")
+            item.update(readiness="MISSING_INPUT" if phreeqc_missing else "REQUIRES_REVIEW",missing_inputs=phreeqc_missing.copy(),
+                reason="Required solution inputs with valid values and units are not all recorded." if phreeqc_missing else "Electroneutrality, species mapping, selected phases, and database compatibility require explicit review.")
         elif tool["tool_id"].startswith("openfoam."):
             plan=plan_simple_rushton_case(record)
             if not openfoam_installed: readiness="UNAVAILABLE"; reason="OpenFOAM is not installed or reachable in the configured VM."
