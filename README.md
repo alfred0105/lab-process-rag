@@ -92,6 +92,8 @@ Upload a PDF using `POST /api/papers` as multipart form data (`file`, with optio
 
 The **Assistant** panel uses Gemma 4 12B through a local Ollama server. The current local `.env` enables Ollama with `OLLAMA_MODEL=gemma4:12b`; on another machine, install Ollama and pull that model before enabling the provider. The assistant only receives a bounded set of retrieved paper excerpts and its evidence IDs are validated before return.
 
+Ollama unloads the model after each application request by default (the next request may take longer to start). Set `OLLAMA_KEEP_ALIVE=30s` if you explicitly want a short warm window and have enough memory.
+
 ### Phase 6 access boundary
 
 The supported local configuration is `LOCAL_SINGLE_USER`: the LaunchAgent binds Uvicorn to `127.0.0.1:8000`, and Phase 6 Research inference checks the direct socket peer is loopback. Keep the service off LAN/public interfaces and do not place an unauthenticated reverse proxy in front of it. The browser development CORS allowlist remains limited to `http://localhost:5173`. If deploying for multiple users, set `LAB_PROCESS_RAG_DEPLOYMENT_MODE=AUTHENTICATED_MULTI_USER`; Phase 6 Research inference then returns `AUTHENTICATION_REQUIRED` until a real user identity and topic authorization layer is added. Topic IDs alone do not provide user authorization.

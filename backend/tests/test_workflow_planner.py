@@ -145,8 +145,46 @@ def test_coating_plan_links_spin_wet_film_output_to_drying_and_withholds_missing
     assert any("solvents" in item for item in partial["missing_inputs"])
 
 
+def test_combined_coating_and_hydrothermal_goal_preserves_both_process_chains():
+    spin={"substrate_length_mm":25,"substrate_width_mm":25,"dispensed_volume_ml":0.05,
+        "density_kg_m3":850,"dynamic_viscosity_pa_s":0.002,"coating_cycles":2,
+        "spin_program":[{"rpm":500,"duration_s":5},{"rpm":3000,"duration_s":30}]}
+    drying={"solids_volume_fraction":0.04,"solid_molar_volume_m3_mol":0.0001,
+        "solvents":[{"solvent_id":"ethanol","volume_fraction":1}],"temperature_c":25,
+        "mass_transfer_m_s":0.001,"duration_s":120}
+    thermal={"ambient_temperature_c":25,"anneal_temperature_c":130,"ramp_rate_c_min":0,"hold_time_min":5}
+    plan=plan_workflow(goal="spin coating, film drying and hydrothermal growth",record=_record(),analysis_runs=[],
+        simulation_inputs={"spin":spin,"drying":drying,"thermal":thermal,
+            "hydrothermal":{"temperature_c":90,"hold_time_h":2}})
+
+    assert plan["action"]=="RUN_SIMULATION" and plan["executable"]
+    assert [node["tool_id"] for node in plan["nodes"]]==[
+        "experiment.data_quality.v1","coating.spin.ebp.v1","coating.drying.solvent.v1",
+        "coating.thermal.profile.v1","hydrothermal.water_state.v1"]
+    assert plan["nodes"][2]["inputs"]["inputs"]["wet_thickness_um"]["$ref"]["node"]=="spin_coating"
+    assert plan["nodes"][3]["depends_on"]==["film_drying"]
+    assert plan["nodes"][4]["depends_on"]==["thermal_profile"]
+    assert any("수열 성장·수율을 계산하는 도구는 아직 연결되지 않았습니다" in reason
+        for reason in plan["reasons"])
+
+
+def test_missing_hydrothermal_inputs_do_not_discard_ready_coating_nodes():
+    spin={"substrate_length_mm":25,"substrate_width_mm":25,"dispensed_volume_ml":0.05,
+        "density_kg_m3":850,"dynamic_viscosity_pa_s":0.002,"coating_cycles":2,
+        "spin_program":[{"rpm":500,"duration_s":5},{"rpm":3000,"duration_s":30}]}
+    plan=plan_workflow(goal="spin coating then hydrothermal growth",record=_record(),analysis_runs=[],
+        simulation_inputs={"spin":spin})
+
+    assert plan["action"]=="RUN_SIMULATION" and plan["executable"]
+    assert [node["tool_id"] for node in plan["nodes"]]==[
+        "experiment.data_quality.v1","coating.spin.ebp.v1"]
+    assert "수열 단계의 온도(°C)와 유지 시간(h 또는 min)" in plan["missing_inputs"]
+
+
 def test_recorded_solvent_estimate_becomes_a_typed_upstream_simulation():
-    from app.services.simulation.solution_properties import estimate_solvent_matrix_properties
+    from app.services.simulation.solution_properties import (
+        estimate_solvent_matrix_properties,
+    )
 
     materials=[{"name":"Ethanol","amount":"20","unit":"mL","role":"solvent"},
         {"name":"MEA","amount":"36","unit":"μL","role":"stabilizer"},
@@ -202,7 +240,9 @@ def test_missing_spin_properties_are_supplied_by_recorded_material_simulation():
 
 
 def test_recorded_solvent_estimate_can_feed_magnetic_stir_bar_without_guessing_geometry():
-    from app.services.simulation.solution_properties import estimate_solvent_matrix_properties
+    from app.services.simulation.solution_properties import (
+        estimate_solvent_matrix_properties,
+    )
 
     materials=[{"name":"Ethanol","amount":"20","unit":"mL","role":"solvent"},
         {"name":"MEA","amount":"36","unit":"μL","role":"stabilizer"},

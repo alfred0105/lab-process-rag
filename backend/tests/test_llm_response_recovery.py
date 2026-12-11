@@ -34,6 +34,7 @@ def test_generation_retries_invalid_json_once_without_changing_sources(monkeypat
 
     assert result == {"claims": [], "evidence_gaps": []}
     assert len(payloads) == 2
+    assert [payload["keep_alive"] for payload in payloads] == [0, 0]
     assert payloads[0]["messages"][-1] == payloads[1]["messages"][-1]
     assert payloads[1]["messages"][1]["role"] == "system"
 
@@ -69,3 +70,26 @@ def test_effective_generation_budget_is_reported_after_environment_clamp(monkeyp
 
     assert settings.output_tokens == 512
     assert settings.memory_profile["output_tokens"] == 512
+
+
+def test_ollama_residency_requires_explicit_configuration(monkeypatch):
+    monkeypatch.setenv("OLLAMA_KEEP_ALIVE", "  ")
+    assert AISettings.from_environment().keep_alive == 0
+
+    monkeypatch.setenv("OLLAMA_KEEP_ALIVE", "30s")
+    assert AISettings.from_environment().keep_alive == "30s"
+
+
+@pytest.mark.parametrize("score", [None, "bad", float("nan"), float("-inf"), True])
+def test_decision_rejects_invalid_candidate_scores(monkeypatch, score):
+    class Response:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"logprobs": [{"top_logprobs": [{"token": "A", "logprob": score}]}]}
+
+    monkeypatch.setattr("app.services.llm.httpx.post", lambda *args, **kwargs: Response())
+    provider = OllamaProvider(AISettings(provider="ollama", ollama_model="gemma4:12b"))
+    with pytest.raises(LLMUnavailable, match="invalid candidate score"):
+        provider.decide_choice({}, "Choose", [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}])

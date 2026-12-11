@@ -6,6 +6,7 @@ The returned nodes use the existing allowlisted Worker tool IDs.
 from __future__ import annotations
 
 import math
+
 from app.services.tool_registry import goal_contains_acronym, recommend_tools
 
 
@@ -37,7 +38,9 @@ def _plan_coating_process(inputs: dict, materials: list[dict] | None = None) -> 
     stir_auto_properties=False
     if estimate_for_spin or estimate_for_stirring:
         # 클라이언트가 보낸 수치나 추정 결과는 신뢰하지 않고, 저장된 재료에서 서버가 다시 계산한다.
-        from app.services.simulation.solution_properties import estimate_solvent_matrix_properties
+        from app.services.simulation.solution_properties import (
+            estimate_solvent_matrix_properties,
+        )
         estimate=estimate_solvent_matrix_properties(materials or [],25.0)
         spin_matches=bool(estimate) and all(
             isinstance(spin.get(key),(int,float)) and not isinstance(spin.get(key),bool)
@@ -238,24 +241,31 @@ def plan_workflow(*, goal: str, record: dict, analysis_runs: list[dict],
                 if step_id is not None:
                     process_step_id=step_id
         if not values:
-            action="REQUEST_DATA"
-            missing=["수열 단계의 온도(°C)와 유지 시간(h 또는 min)"]
-            reasons=["수열합성 입력은 해당 공정 기록에서 명확히 식별할 수 있을 때만 자동 연결합니다. 충전율은 선택값이며, 반응 압력·용기 안전 등급은 이 계산으로 판단하지 않습니다."]
+            missing.append("수열 단계의 온도(°C)와 유지 시간(h 또는 min)")
+            reasons.append("수열합성 입력은 해당 공정 기록에서 명확히 식별할 때만 자동 연결합니다. 충전율은 선택값이며, 반응 압력·용기 안전 등급은 이 계산으로 판단하지 않습니다.")
+            action = "RUN_SIMULATION" if executable and nodes else "REQUEST_DATA"
         else:
             from app.services.tool_adapters import ProcessSimulationAdapter
             try:
                 ProcessSimulationAdapter("hydrothermal.water_state.v1").validate_inputs(values)
             except (TypeError,ValueError) as exc:
-                action="REQUEST_DATA"
-                missing=[str(exc)]
-                reasons=["수열 물 상태 계산 입력이 범위·형식 검증을 통과하지 못했습니다."]
+                missing.append(str(exc))
+                reasons.append("수열 물 상태 계산 입력이 범위·형식 검증을 통과하지 못했습니다.")
+                action = "RUN_SIMULATION" if executable and nodes else "REQUEST_DATA"
             else:
-                nodes=[{"key":"hydrothermal_water_state","tool_id":"hydrothermal.water_state.v1",
-                    "depends_on":[],"inputs":{"inputs":values,"process_step_id":process_step_id}}]
-                selected_id="hydrothermal.water_state.v1"
+                # 서로 다른 공정 계산은 앞 노드를 덮어쓰지 않고 같은 DAG에 보존한다.
+                # 공정 순서는 의존성으로 표현하되, 압력 참고값을 성장 예측으로 오해하지 않는다.
+                previous_node = nodes[-1]["key"] if nodes else None
+                nodes.append({"key":"hydrothermal_water_state","tool_id":"hydrothermal.water_state.v1",
+                    "depends_on":[previous_node] if previous_node else [],
+                    "inputs":{"inputs":values,"process_step_id":process_step_id}})
+                if not selected_id:
+                    selected_id="hydrothermal.water_state.v1"
                 action="RUN_SIMULATION"
                 executable=True
-                reasons=["IAPWS-IF97 순수 물 포화압 참고 계산을 공정 단계에 연결합니다. 이는 반응기 설계압력이나 성장 결과 예측이 아닙니다."]
+                reasons.append("IAPWS-IF97 순수 물 포화압 참고 계산을 공정 단계에 연결합니다. 이는 반응기 설계압력이나 성장 결과 예측이 아닙니다.")
+                if coating_workflow_planned:
+                    reasons.append("코팅 계산 뒤 수열 참고 계산을 순서대로 배치했습니다. 수열 성장·수율을 계산하는 도구는 아직 연결되지 않았습니다.")
     requested_modality = ("xrd" if goal_contains_acronym(goal_text, "xrd") or any(term in goal_text for term in ("diffraction", "회절", "결정상")) else
                           "afm" if goal_contains_acronym(goal_text, "afm") or any(term in goal_text for term in ("roughness", "거칠기")) else
                           "microscopy" if goal_contains_acronym(goal_text, "sem") or goal_contains_acronym(goal_text, "tem") or any(term in goal_text for term in ("microscopy", "현미경", "입자")) else None)
@@ -333,7 +343,7 @@ def plan_workflow(*, goal: str, record: dict, analysis_runs: list[dict],
                 unsupported = sorted(set(checked["totals_molal"]) - ELEMENT_TOTALS)
                 if unsupported:
                     raise ValueError(f"지원하지 않는 원소 총량: {', '.join(unsupported)}")
-            except Exception as exc:
+            except (TypeError, ValueError) as exc:
                 action = "ABSTAIN"
                 missing = [str(exc)]
                 reasons = ["입력이 현재 PHREEQC adapter의 검증 계약을 통과하지 못했습니다."]
@@ -367,9 +377,7 @@ def plan_workflow(*, goal: str, record: dict, analysis_runs: list[dict],
         action = "ABSTAIN"
         reasons = ["현재 선택된 목표에 실행 가능한 승인된 CFD 계획이 없습니다. 지원 기하학·격자·물성·VM 상태와 별도 승인이 필요합니다."]
         missing = ["지원 형상의 검토된 CFD 케이스", "사용자 명시 실행 승인"]
-    elif action == "REVIEW_RESULT":
-        executable = False
-    elif action == "GENERATE_EXPLANATION":
+    elif action == "REVIEW_RESULT" or action == "GENERATE_EXPLANATION":
         executable = False
     elif action == "REQUEST_DATA":
         missing = list(selected.get("missing_inputs", [])) if selected else ["연구 목표에 맞는 입력 자료"]

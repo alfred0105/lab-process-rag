@@ -86,7 +86,8 @@ class AISettings:
     ollama_model: str = ""
     context_tokens: int = 4096
     output_tokens: int = 768
-    keep_alive: str = "5m"
+    # 요청이 끝나면 통합 메모리를 반환하고, 필요할 때만 환경 변수로 상주를 허용한다.
+    keep_alive: int | str = 0
     request_timeout_seconds: float = 180.0
     evidence_limit: int = 5
     evidence_chars_per_chunk: int = 1000
@@ -100,7 +101,7 @@ class AISettings:
             ollama_model=os.getenv("OLLAMA_MODEL", "").strip(),
             context_tokens=_bounded_int("AI_CONTEXT_TOKENS", 4096, 2048, 32768),
             output_tokens=_bounded_int("AI_OUTPUT_TOKENS", 768, 512, 4096),
-            keep_alive=os.getenv("OLLAMA_KEEP_ALIVE", "5m").strip(),
+            keep_alive=os.getenv("OLLAMA_KEEP_ALIVE", "").strip() or 0,
             request_timeout_seconds=_bounded_float("AI_REQUEST_TIMEOUT_SECONDS", 180.0, 5.0, 600.0),
             evidence_limit=_bounded_int("AI_EVIDENCE_LIMIT", 5, 1, 8),
             evidence_chars_per_chunk=_bounded_int("AI_EVIDENCE_CHARS_PER_CHUNK", 1000, 200, 3000),
@@ -203,17 +204,25 @@ class OllamaProvider(LLMProvider):
             body = response.json()
         except httpx.TimeoutException as exc:
             raise LLMUnavailable("The local decision readout exceeded the configured response timeout.") from exc
-        except httpx.HTTPError as exc:
+        except (httpx.HTTPError, ValueError) as exc:
             raise LLMUnavailable("The local model server could not score the decision options.") from exc
         elapsed_ms = round((time.perf_counter() - started) * 1000)
-        logprobs = body.get("logprobs") or []
-        if not logprobs or not isinstance(logprobs[0].get("top_logprobs"), list):
+        # 점수 형식이 깨지면 선택을 보류하고 호출부의 대체 경로로 돌린다.
+        logprobs = body.get("logprobs") if isinstance(body, dict) else None
+        first = logprobs[0] if isinstance(logprobs, list) and logprobs else None
+        entries = first.get("top_logprobs") if isinstance(first, dict) else None
+        if not isinstance(entries, list):
             raise LLMUnavailable("The local model runner did not return candidate token scores.")
         terms: dict[str, list[float]] = {label: [] for label in labels}
-        for entry in logprobs[0]["top_logprobs"]:
+        for entry in entries:
+            if not isinstance(entry, dict):
+                raise LLMUnavailable("The local model runner returned malformed token scores.")
             token = str(entry.get("token", "")).strip()
             if token in terms:
-                terms[token].append(float(entry["logprob"]))
+                score = entry.get("logprob")
+                if isinstance(score, bool) or not isinstance(score, (int, float)) or not math.isfinite(score):
+                    raise LLMUnavailable("The local model runner returned an invalid candidate score.")
+                terms[token].append(float(score))
         if any(not values for values in terms.values()):
             raise LLMUnavailable("The local model omitted one or more candidate tokens from its score distribution.")
         scores = {}
